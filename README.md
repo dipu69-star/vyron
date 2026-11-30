@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.3 (versionCode 7) — Phase 3 of the premium-player roadmap
+- **Version:** 2.4 (versionCode 8) — Phase 4 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -136,24 +136,73 @@ and per-video resume.
   metadata (1/30s fallback). The step is a MediaPlayer seek, so it
   lands on the closest position the decoder can reach.
 
+## What's in 2.4 (Phase 4)
+
+- **FTP and WebDAV servers** — the Network tab gains a Servers
+  section: add, edit and delete servers (name, type, host, port,
+  base path, username, password; WebDAV also has an HTTPS toggle),
+  stored in SQLite (schema v3). Tapping a server browses it —
+  folders first, video files playable, other files greyed — with
+  folder navigation and tap-to-retry error states. The FTP client
+  (login, passive transfers, LIST browsing, SIZE, RETR with REST)
+  and the WebDAV client (PROPFIND with Basic auth; PROPFIND is
+  spoken over a raw socket because some HttpURLConnection
+  implementations reject the method) are VYRON's own pure-Java code.
+- **Network playback through a local proxy** — MediaPlayer cannot
+  open ftp:// URLs or attach credentials, so remote files play
+  through a loopback-only HTTP proxy on 127.0.0.1 with random-token
+  URLs. Seeking works properly: the proxy honours Range requests
+  (200/206/416 with Content-Range) by resuming FTP transfers with
+  REST or passing Range + Authorization to the WebDAV server. The
+  browsed folder's videos become the player's queue, so Previous /
+  Next work, and positions are remembered per remote file.
+- **Background playback + mini player** — the player's ⋮ menu gains
+  "Play in background (audio only)": playback hands over to a
+  foreground service at the same position, with a media
+  notification (Previous / Play-Pause / Next / Close) and audio
+  focus handling. While it runs, a mini player bar sits above the
+  bottom navigation in the library (title, Prev / Play-Pause /
+  Next / Close); tapping it reopens the full player at the current
+  position and stops the service — no doubled audio. **Background
+  mode is audio-only**: the picture returns when the player
+  reopens. (Picture-in-picture, in the player since 1.1, remains
+  the small-window video option.) New permissions, used only by
+  this feature: FOREGROUND_SERVICE,
+  FOREGROUND_SERVICE_MEDIA_PLAYBACK, POST_NOTIFICATIONS and
+  WAKE_LOCK.
+- **Per-video speed memory** — changing the speed in the player is
+  now remembered for that video (schema v3) and restored when it is
+  reopened; videos without a remembered speed use the global
+  default from Settings.
+- **Settings export / import** — Settings gains Export and Import
+  rows. Export writes settings, playlists and servers to a JSON
+  file via the system file picker; **server passwords are never
+  exported** (the Settings row says so), so imported servers need
+  their password re-entered once in the edit dialog. Import is
+  additive — same-name playlists and same name/type/host servers
+  are skipped — validates that the file is a VYRON backup, and
+  reports exactly what was added and skipped; a bad file just
+  shows an error toast.
+
 ## Phase status (honest)
 
 Phases 1 and 2 above are complete and shipped in 2.0 / 2.1; 2.2 adds the
 new logo and the update checker; 2.3 adds the subtitle engine,
-per-video track/aspect memory, pinch zoom and frame stepping. Planned
-for later phases of the premium spec, **not** in this build yet:
-SMB/WebDAV/FTP and Jellyfin browsing, background/mini player, local
-web share, app lock, bottom-tab customisation, per-video speed memory,
-and ASS subtitle styling (ASS is plain text for now — see above).
-Nothing in the app pretends these exist — there are no placeholder
-buttons.
+per-video track/aspect memory, pinch zoom and frame stepping; 2.4
+adds FTP/WebDAV browsing with proxied playback, background audio
+with a mini player, per-video speed memory and settings
+export/import. Planned for later phases of the premium spec, **not**
+in this build yet: SMB browsing, Jellyfin, local web share, app
+lock, bottom-tab customisation, and ASS subtitle styling (ASS is
+plain text for now — see above). Nothing in the app pretends these
+exist — there are no placeholder buttons.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.3 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 — same package, same signing key, your
-resume positions are migrated and the database upgrades itself in place.
+sources" for your browser/file manager when Android asks). 2.4 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 — same package, same signing key,
+your resume positions are migrated and the database upgrades itself in place.
 
 ## How to build
 
@@ -186,14 +235,35 @@ Notes:
 ```
 app/src/main/java/io/github/dipu69_star/vyron/
     MainActivity.java    Five-tab library: Home sections, Folders,
-                         Playlists, Network (URL), Settings
-    VyronDb.java         SQLite layer: play_state, playlists, URL history
+                         Playlists, Network (URL + servers), Settings
+                         (incl. backup export/import), mini player
+    VyronDb.java         SQLite layer (schema v3): play_state,
+                         playlists, URL history, saved servers
     AppSettings.java     SharedPreferences-backed app settings
     PlayerActivity.java  Full-screen player: queue, gestures, repeat/
                          shuffle, A-B loop, tracks, PiP, sleep timer,
-                         external subtitles, pinch zoom, frame step
+                         external subtitles, pinch zoom, frame step,
+                         background-play handoff
     Subtitles.java       External subtitle parser: SRT, WebVTT, ASS/SSA
                          (plain text), UTF-8/Latin-1 decoding
+    FtpClient.java       Pure-Java FTP client: login, PASV, LIST,
+                         SIZE, RETR with REST resume
+    FtpListParser.java   FTP LIST parser (Unix + DOS formats)
+    WebDavClient.java    WebDAV client: PROPFIND browsing over a raw
+                         socket (Basic auth), ranged GETs for playback
+    WebDavParser.java    PROPFIND multistatus XML parser
+    StreamProxy.java     Loopback HTTP proxy: serves registered
+                         remote files to MediaPlayer with Range support
+    ProxyUpstreams.java  FTP / WebDAV upstreams for the proxy
+    ServerBrowseActivity.java  Folder browser for saved servers
+    ServerSource.java    Saved server -> client / upstream / play key
+    PlaybackService.java Background audio: foreground service, media
+                         notification, mini-player session state
+    BackupJson.java      Settings/playlists/servers export + import
+                         (server passwords are never exported)
+    NetEntry.java / NetFiles.java / NetSockets.java
+                         Remote-listing model, file helpers, and the
+                         socket factory the network clients share
     ShortsActivity.java  Shorts feed: vertical playback, swipe navigation,
                          favorite/share/info/speed rail
     ScopedOps.java       Android 10+ MediaStore consent (rename/delete)

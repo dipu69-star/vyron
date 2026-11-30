@@ -3,6 +3,12 @@
 
     <!-- Needed only for the Network tab's Play-from-URL streaming. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Background playback (2.4): foreground service + its notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
@@ -38,6 +44,17 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/PlayerTheme" />
+
+        <activity
+            android:name=".ServerBrowseActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
+            android:exported="false" />
+
+        <!-- Background audio playback (2.4). -->
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
     </application>
 
