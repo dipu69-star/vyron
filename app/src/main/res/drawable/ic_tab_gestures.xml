@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Player-settings tab icon (2.9): a touch point — filled centre
+     dot inside a ring (even-odd cut-out). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4.5,12a7.5,7.5 0 1,0 15,0a7.5,7.5 0 1,0 -15,0M6.4,12a5.6,5.6 0 1,0 11.2,0a5.6,5.6 0 1,0 -11.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9.2,12a2.8,2.8 0 1,0 5.6,0a2.8,2.8 0 1,0 -5.6,0" />
+</vector>

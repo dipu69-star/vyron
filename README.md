@@ -5,8 +5,9 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.8 (versionCode 12) — a one-change release on top of
-  2.7: the home title animation, made clearly visible
+- **Version:** 2.9 (versionCode 13) — the player upgrade: round
+  glass buttons, an in-player settings sheet (Controls / Gestures /
+  Interaction / Aesthetics) and a circular double-tap seek overlay
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -352,6 +353,67 @@ and per-video resume.
   1.6 s each way — a clear, calm pulse, not a blink. Nothing
   else changed from 2.7.
 
+## What's in 2.9 (the player upgrade)
+
+Modelled on screenshots of an mpv-based player, rebuilt honestly
+on VYRON's framework engine — every switch below changes real
+behaviour; there are no decorative toggles.
+
+- **Round glass buttons + title pill** — every player icon button
+  (top row, button row, transport row) now sits in its own round
+  glass circle (translucent fill + hairline ring), and the title
+  sits in a glass pill next to the back button. Still no
+  full-width bars — the 2.7 look, refined.
+- **In-player settings sheet** — a glass bottom sheet (⋮ menu →
+  "Player settings…") with four tabs, reference-style pill toggles
+  (✓ on / ✕ off), and every setting persisted and included in
+  the settings export/import:
+  - **Controls** — show/hide the previous/next buttons and the
+    top-bar background-play button; Sleep timer and Media info
+    shortcuts.
+  - **Gestures** — brightness / volume / horizontal-seek / pinch
+    switches gate the matching gesture code; reverse left/right
+    double-tap; single-tap seek for the sides and single-tap
+    play/pause for the centre (controls then live on a tap near
+    the top edge); prevent-seeking-on-accidental-taps (only the
+    seek bar seeks); subtitle swipe-seek; subtitle dragging.
+  - **Interaction** — autoplay next (the same switch as the
+    Settings tab), save-position-on-quit (wins inside the
+    player), show seekbar when seeking, show seek time, circular
+    double-tap seek + ripple, precise seeking (Android 8+:
+    `SEEK_CLOSEST_SYNC`), keep-screen-on-when-paused, and auto
+    Picture-in-Picture on leaving while playing.
+  - **Aesthetics** — glass seek-bar background, white progress
+    bar, bouncy indicator animations, controls tinted with the
+    accent colour, and "Player always dark mode" (off + Light
+    app theme = dark-on-light glass controls).
+- **Circular double-tap seek overlay** — a double-tap seek draws
+  an expanding, fading circle at the tap point with "±10s" and
+  the target time under it. Two cheap paints, ~600 ms, no
+  per-frame allocation, never intercepts touches.
+- **Subtitle swipe-seek** — with an external subtitle file
+  loaded, a sideways swipe starting in the top or bottom edge
+  band jumps to the previous/next cue start and shows the cue
+  time. (Embedded tracks expose no cue list to the app, so this
+  is external-files only. A band swipe with no external file
+  falls back to the normal seek instead of being a dead end.)
+- **Drag subtitle to reposition** — drag the subtitle line up or
+  down; the offset (a percent of the player height) persists and
+  is applied by the renderer for both external and embedded
+  subtitles.
+- **Media info** — ⋮ menu → "Media info" (and a Controls-tab
+  row): file name, resolution, duration, size, video/audio
+  codec, frame rate and bitrate, read live from
+  MediaExtractor / MediaMetadataRetriever.
+- **Deliberately not included** (mpv-engine features that
+  framework MediaPlayer cannot do; nothing in the UI pretends
+  otherwise): video **Filters**, mpv **OSD text / statistics
+  pages** (Media info above is the honest equivalent of the
+  statistics page), and **decoder switching** (the reference's
+  "HW+" toggle — MediaPlayer exposes no decoder choice). The
+  reference's "Hide player OSD text" row is likewise absent:
+  VYRON has no mpv OSD text to hide.
+
 ## Phase status (honest) — final
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -386,8 +448,8 @@ any third-party library:
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.8 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 — same package, same
+sources" for your browser/file manager when Android asks). 2.9 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5).
 

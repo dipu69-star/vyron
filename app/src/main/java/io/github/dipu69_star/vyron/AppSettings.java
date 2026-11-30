@@ -464,6 +464,109 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
+    // Player panel (2.9): the in-player settings sheet's switches —
+    // Controls / Gestures / Interaction / Aesthetics. Every switch is
+    // read by PlayerActivity at the exact place the behaviour happens;
+    // there are no decorative toggles. PS_DEFAULTS is the single
+    // source of truth for the defaults, and BackupJson exports /
+    // imports exactly this key set under the same names.
+    //
+    // Two reference rows are deliberately NOT here: "Hide player OSD
+    // text" (mpv shows its own OSD text; VYRON has none) and any
+    // decoder switch (MediaPlayer exposes no decoder choice).
+    // ------------------------------------------------------------------
+
+    public static final String PS_SHOW_PREV_NEXT = "ps_show_prev_next";
+    public static final String PS_SHOW_BACKGROUND = "ps_show_background_btn";
+    public static final String PS_GEST_BRIGHTNESS = "ps_gest_brightness";
+    public static final String PS_GEST_VOLUME = "ps_gest_volume";
+    public static final String PS_GEST_SEEK = "ps_gest_seek";
+    public static final String PS_GEST_PINCH = "ps_gest_pinch";
+    public static final String PS_GEST_REVERSE_TAP = "ps_gest_reverse_tap";
+    public static final String PS_GEST_SINGLE_SIDES = "ps_gest_single_tap_sides";
+    public static final String PS_GEST_SINGLE_CENTER = "ps_gest_single_tap_center";
+    public static final String PS_GEST_PREVENT_TAP_SEEK = "ps_gest_prevent_tap_seek";
+    public static final String PS_GEST_SUB_SWIPE = "ps_gest_sub_swipe";
+    public static final String PS_GEST_SUB_DRAG = "ps_gest_sub_drag";
+    public static final String PS_SAVE_POSITION = "ps_save_position";
+    public static final String PS_SHOW_SEEKBAR_SEEKING = "ps_show_seekbar_seeking";
+    public static final String PS_SHOW_SEEK_TIME = "ps_show_seek_time";
+    public static final String PS_CIRCULAR_DT = "ps_circular_dt";
+    public static final String PS_DT_RIPPLE = "ps_dt_ripple";
+    public static final String PS_PRECISE_SEEK = "ps_precise_seek";
+    public static final String PS_KEEP_SCREEN_PAUSED = "ps_keep_screen_paused";
+    public static final String PS_AUTO_PIP = "ps_auto_pip";
+    public static final String PS_GLASS_SEEKBAR = "ps_glass_seekbar";
+    public static final String PS_WHITE_PROGRESS = "ps_white_progress";
+    public static final String PS_BOUNCY = "ps_bouncy";
+    public static final String PS_MATCH_THEME = "ps_match_theme";
+    public static final String PS_ALWAYS_DARK = "ps_always_dark";
+
+    /** Panel defaults, in sheet order within each tab. */
+    public static final java.util.Map<String, Boolean> PS_DEFAULTS =
+            new java.util.LinkedHashMap<>();
+    static {
+        PS_DEFAULTS.put(PS_SHOW_PREV_NEXT, true);
+        PS_DEFAULTS.put(PS_SHOW_BACKGROUND, true);
+        PS_DEFAULTS.put(PS_GEST_BRIGHTNESS, true);
+        PS_DEFAULTS.put(PS_GEST_VOLUME, true);
+        PS_DEFAULTS.put(PS_GEST_SEEK, true);
+        PS_DEFAULTS.put(PS_GEST_PINCH, true);
+        PS_DEFAULTS.put(PS_GEST_REVERSE_TAP, false);
+        PS_DEFAULTS.put(PS_GEST_SINGLE_SIDES, false);
+        PS_DEFAULTS.put(PS_GEST_SINGLE_CENTER, false);
+        PS_DEFAULTS.put(PS_GEST_PREVENT_TAP_SEEK, false);
+        PS_DEFAULTS.put(PS_GEST_SUB_SWIPE, true);
+        PS_DEFAULTS.put(PS_GEST_SUB_DRAG, true);
+        PS_DEFAULTS.put(PS_SAVE_POSITION, true);
+        PS_DEFAULTS.put(PS_SHOW_SEEKBAR_SEEKING, false);
+        PS_DEFAULTS.put(PS_SHOW_SEEK_TIME, true);
+        PS_DEFAULTS.put(PS_CIRCULAR_DT, true);
+        PS_DEFAULTS.put(PS_DT_RIPPLE, true);
+        PS_DEFAULTS.put(PS_PRECISE_SEEK, false);
+        PS_DEFAULTS.put(PS_KEEP_SCREEN_PAUSED, false);
+        PS_DEFAULTS.put(PS_AUTO_PIP, false);
+        PS_DEFAULTS.put(PS_GLASS_SEEKBAR, false);
+        PS_DEFAULTS.put(PS_WHITE_PROGRESS, false);
+        PS_DEFAULTS.put(PS_BOUNCY, false);
+        PS_DEFAULTS.put(PS_MATCH_THEME, false);
+        PS_DEFAULTS.put(PS_ALWAYS_DARK, true);
+    }
+
+    /** Reads one player-panel switch (any PS_* key). */
+    public static boolean playerBool(Context c, String key) {
+        Boolean def = PS_DEFAULTS.get(key);
+        return prefs(c).getBoolean(key, def != null && def);
+    }
+
+    public static void setPlayerBool(Context c, String key, boolean on) {
+        prefs(c).edit().putBoolean(key, on).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Subtitle vertical offset (2.9): written by dragging the
+    // subtitle line in the player ("Drag subtitle to reposition").
+    // Percent of the player height added to the subtitle's bottom
+    // margin — positive moves the line up. Session-independent: the
+    // renderer (PlayerActivity) reads it on every style apply.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_SUB_OFFSET_PCT = "sub_offset_pct"; // float
+
+    public static final float SUB_OFFSET_MIN = -30f;
+    public static final float SUB_OFFSET_MAX = 70f;
+
+    public static float subOffsetPct(Context c) {
+        float v = prefs(c).getFloat(KEY_SUB_OFFSET_PCT, 0f);
+        return Math.max(SUB_OFFSET_MIN, Math.min(SUB_OFFSET_MAX, v));
+    }
+
+    public static void setSubOffsetPct(Context c, float pct) {
+        float v = Math.max(SUB_OFFSET_MIN, Math.min(SUB_OFFSET_MAX, pct));
+        prefs(c).edit().putFloat(KEY_SUB_OFFSET_PCT, v).apply();
+    }
+
+    // ------------------------------------------------------------------
     // Stable per-install device id (2.5), sent to Jellyfin as its
     // DeviceId so the server sees one consistent device.
     // ------------------------------------------------------------------

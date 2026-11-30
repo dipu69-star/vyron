@@ -2,12 +2,17 @@ package io.github.dipu69_star.vyron;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.PictureInPictureParams;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.media.AudioManager;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
@@ -30,12 +35,15 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -70,6 +78,16 @@ import java.util.Random;
  * auto-loaded as sidecar files, subtitle size/colour/background/delay
  * settings, per-video memory of the audio track, subtitle choice and
  * aspect mode, pinch zoom (1x–3x) with pan, and frame stepping.
+ *
+ * 2.9 additions: round glass circles on every player button and a
+ * glass pill behind the title; an in-player settings bottom sheet
+ * (Controls / Gestures / Interaction / Aesthetics) whose every
+ * switch gates real behaviour — see AppSettings PS_* keys; a
+ * circular double-tap seek overlay; subtitle swipe-seek and subtitle
+ * dragging; precise seeking; auto-PiP; and a Media info panel with
+ * real extractor data. Deliberately absent (mpv-only, impossible on
+ * framework MediaPlayer): video filters, mpv OSD/statistics pages
+ * and decoder switching — nothing in the UI pretends they exist.
  */
 public class PlayerActivity extends Activity {
 
@@ -107,6 +125,7 @@ public class PlayerActivity extends Activity {
     private static final int GESTURE_BRIGHTNESS = 1;
     private static final int GESTURE_VOLUME = 2;
     private static final int GESTURE_SEEK = 3;
+    private static final int GESTURE_SUBSEEK = 4;
 
     private static final int ORIENT_AUTO = 0;
     private static final int ORIENT_LANDSCAPE = 1;
@@ -123,6 +142,20 @@ public class PlayerActivity extends Activity {
     private SeekBar seekBar;
     private TextView timeCurrent;
     private TextView timeTotal;
+
+    // Player panel (2.9)
+    private ImageButton prevBtn;
+    private ImageButton nextBtn;
+    private ImageButton backgroundBtn;
+    private LinearLayout seekRow;
+    private SeekFxView seekFx;
+    /** True while a gesture seek temporarily revealed the controls. */
+    private boolean tempSeekReveal = false;
+    /** Where the pending single tap landed (for the 2.9 tap modes). */
+    private float pendingTapX = 0f;
+    private float pendingTapY = 0f;
+    /** True when the current touch started in the top/bottom edge band. */
+    private boolean downInEdgeBand = false;
 
     // Gesture indicator views
     private LinearLayout gesturePill;
@@ -295,7 +328,9 @@ public class PlayerActivity extends Activity {
         // Accent overlay (2.1): tints the seek-bar progress via
         // ?attr/vyronAccent in the seek drawable. Before inflation.
         getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Keep-screen-on is managed by updateScreenOnFlag() (2.9):
+        // always on while playing; while paused only when the
+        // "Keep screen on when paused" switch is on.
         setContentView(R.layout.activity_player);
 
         db = new VyronDb(this);
@@ -334,12 +369,21 @@ public class PlayerActivity extends Activity {
         boostBadge = findViewById(R.id.boost_badge);
         subtitleText = findViewById(R.id.subtitle_text);
         applySubtitleStyle();
+        setupSubtitleDrag();
+        prevBtn = findViewById(R.id.btn_prev);
+        nextBtn = findViewById(R.id.btn_next);
+        backgroundBtn = findViewById(R.id.btn_background);
+        seekRow = findViewById(R.id.seek_row);
+        seekFx = findViewById(R.id.seek_fx);
 
         scaleDetector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                     @Override
                     public boolean onScaleBegin(ScaleGestureDetector d) {
                         if (locked) return false;
+                        // "Pinch to zoom" switch (2.9).
+                        if (!AppSettings.playerBool(PlayerActivity.this,
+                                AppSettings.PS_GEST_PINCH)) return false;
                         pinching = true;
                         // A pinch cancels every one-finger gesture in flight.
                         handler.removeCallbacks(longPressRunnable);
@@ -395,10 +439,11 @@ public class PlayerActivity extends Activity {
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
         findViewById(R.id.btn_subs).setOnClickListener(v -> showSubtitleMenu());
         // Same handoff as the overflow menu's background-play item (2.7).
-        findViewById(R.id.btn_background).setOnClickListener(v -> playInBackground());
+        backgroundBtn.setOnClickListener(v -> playInBackground());
         ImageButton moreBtn = findViewById(R.id.btn_more);
         moreBtn.setOnClickListener(v -> showOverflow(moreBtn));
         unlockBtn.setOnClickListener(v -> unlockControls());
+        applyPlayerPanelSettings();
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -418,7 +463,7 @@ public class PlayerActivity extends Activity {
             public void onStopTrackingTouch(SeekBar sb) {
                 scrubbing = false;
                 if (prepared) {
-                    videoView.seekTo(sb.getProgress());
+                    seekToPos(sb.getProgress());
                 }
                 scheduleHide();
             }
@@ -465,6 +510,7 @@ public class PlayerActivity extends Activity {
             applySpeed();
             videoView.start();
             updatePlayPauseIcon();
+            updateScreenOnFlag();
             scheduleHide();
         });
         videoView.setOnCompletionListener(mp -> onPlaybackCompleted());
@@ -629,6 +675,7 @@ public class PlayerActivity extends Activity {
         }
         completed = true;
         updatePlayPauseIcon();
+        updateScreenOnFlag();
         if (locked) {
             showUnlockBriefly();
         } else {
@@ -652,6 +699,11 @@ public class PlayerActivity extends Activity {
 
     /** Saved resume position for the current item, honouring Settings. */
     private long savedPositionMs() {
+        // "Save position on quit" (2.9) wins inside the player: off
+        // means positions are neither written nor read here.
+        if (!AppSettings.playerBool(this, AppSettings.PS_SAVE_POSITION)) {
+            return 0;
+        }
         if (!AppSettings.resumeEnabled(this)) return 0;
         VyronDb.State st = db.getState(currentPath);
         if (st != null) {
@@ -695,6 +747,10 @@ public class PlayerActivity extends Activity {
                 gestureMode = GESTURE_NONE;
                 gestureActive = false;
                 pendingSeekTarget = -1;
+                // Subtitle swipe-seek (2.9) only claims swipes that
+                // START in the top or bottom edge band.
+                float vh = Math.max(1f, v.getHeight());
+                downInEdgeBand = downY < vh * 0.15f || downY > vh * 0.85f;
                 if (audioManager != null) {
                     startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
                 }
@@ -739,11 +795,29 @@ public class PlayerActivity extends Activity {
                     if (Math.abs(dx) < touchSlop && Math.abs(dy) < touchSlop) {
                         return true;
                     }
+                    // Every swipe mode is gated by its 2.9 switch.
+                    boolean preventTapSeek = AppSettings.playerBool(this,
+                            AppSettings.PS_GEST_PREVENT_TAP_SEEK);
                     if (Math.abs(dy) > Math.abs(dx)) {
-                        gestureMode = downX < v.getWidth() / 2f
-                                ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
-                    } else {
+                        boolean left = downX < v.getWidth() / 2f;
+                        boolean allowed = left
+                                ? AppSettings.playerBool(this,
+                                        AppSettings.PS_GEST_BRIGHTNESS)
+                                : AppSettings.playerBool(this,
+                                        AppSettings.PS_GEST_VOLUME);
+                        if (!allowed) return true;
+                        gestureMode = left ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
+                    } else if (!preventTapSeek && prepared
+                            && AppSettings.playerBool(this,
+                                    AppSettings.PS_GEST_SUB_SWIPE)
+                            && extCues != null && !extCues.isEmpty()
+                            && downInEdgeBand) {
+                        gestureMode = GESTURE_SUBSEEK;
+                    } else if (!preventTapSeek && AppSettings.playerBool(this,
+                            AppSettings.PS_GEST_SEEK)) {
                         gestureMode = GESTURE_SEEK;
+                    } else {
+                        return true; // swipe seeking is switched off
                     }
                     gestureActive = true;
                     handler.removeCallbacks(hideRunnable);
@@ -767,6 +841,18 @@ public class PlayerActivity extends Activity {
                         int target = Math.max(0, Math.min(dur, startPosition + delta));
                         pendingSeekTarget = target;
                         showSeekIndicator(target, target - startPosition);
+                        maybeRevealSeekbar();
+                    }
+                } else if (gestureMode == GESTURE_SUBSEEK && prepared) {
+                    if (Math.abs(dx) >= touchSlop) {
+                        int target = subtitleSeekTarget(dx > 0);
+                        // Always refresh: a direction with no cue
+                        // clears any target an earlier move set.
+                        pendingSeekTarget = target;
+                        if (target >= 0) {
+                            showSubtitleSeekIndicator(target);
+                            maybeRevealSeekbar();
+                        }
                     }
                 }
                 return true;
@@ -780,20 +866,38 @@ public class PlayerActivity extends Activity {
                     return true;
                 }
                 boolean wasGesture = gestureActive;
-                if (gestureActive && gestureMode == GESTURE_SEEK
+                if (gestureActive && (gestureMode == GESTURE_SEEK
+                        || gestureMode == GESTURE_SUBSEEK)
                         && prepared && pendingSeekTarget >= 0) {
-                    videoView.seekTo(pendingSeekTarget);
+                    seekToPos(pendingSeekTarget);
+                } else if (gestureActive && gestureMode == GESTURE_SUBSEEK
+                        && prepared) {
+                    // A subtitle swipe with no cue in that direction.
+                    Toast.makeText(this, "No more subtitle lines",
+                            Toast.LENGTH_SHORT).show();
                 }
                 gestureActive = false;
                 gestureMode = GESTURE_NONE;
                 pendingSeekTarget = -1;
                 if (wasGesture) {
                     handler.postDelayed(hideIndicatorsRunnable, 600);
-                    if (!locked) scheduleHide();
+                    if (tempSeekReveal) {
+                        // The controls were only up for the seek:
+                        // drop them again shortly after it lands.
+                        tempSeekReveal = false;
+                        handler.postDelayed(() -> {
+                            if (!locked && prepared && videoView != null
+                                    && videoView.isPlaying()) {
+                                overlay.setVisibility(View.GONE);
+                            }
+                        }, 500);
+                    } else if (!locked) {
+                        scheduleHide();
+                    }
                 } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
                     // A zoom pan that ends under the finger is not a tap.
                     if (!(zoomScale > 1f && panMoved)) {
-                        handleTap(v, event.getX());
+                        handleTap(v, event.getX(), event.getY());
                     }
                 }
                 return true;
@@ -809,32 +913,87 @@ public class PlayerActivity extends Activity {
      * controls (deferred by the double-tap window); a double tap on the
      * left/right third seeks by the Settings seek duration, and a double
      * tap in the centre toggles play/pause.
+     *
+     * 2.9 adds the reference player's tap modes. With "Single tap for
+     * left/right gesture" on, a side tap seeks by itself and a second
+     * tap does NOT seek again (the pending single action is flushed
+     * once, immediately) — single tap replaces double tap there. The
+     * same applies to the centre with "Single tap for center gesture":
+     * the centre tap plays/pauses, and showing/hiding the controls
+     * moves to a tap near the top edge.
      */
-    private void handleTap(View v, float x) {
+    private void handleTap(View v, float x, float y) {
         long now = android.os.SystemClock.uptimeMillis();
         if (now - lastTapTimeMs < DOUBLE_TAP_MS) {
+            boolean zoneSingle = zoneUsesSingleTap(v, x);
+            Runnable pending = singleTapRunnable;
             if (singleTapRunnable != null) {
                 handler.removeCallbacks(singleTapRunnable);
                 singleTapRunnable = null;
             }
             lastTapTimeMs = 0;
-            doDoubleTap(v, x);
+            if (zoneSingle && pending != null) {
+                pending.run(); // the one single-tap action, right now
+            } else {
+                doDoubleTap(v, x, y);
+            }
             v.performClick();
             return;
         }
         lastTapTimeMs = now;
+        pendingTapX = x;
+        pendingTapY = y;
         singleTapRunnable = () -> {
-            if (locked) {
-                showUnlockBriefly();
-            } else {
-                toggleOverlay();
-            }
+            singleTapRunnable = null;
+            runSingleTapAction(v);
         };
         handler.postDelayed(singleTapRunnable, DOUBLE_TAP_MS);
         v.performClick();
     }
 
-    private void doDoubleTap(View v, float x) {
+    /** True when taps in this x-zone are in a 2.9 single-tap mode. */
+    private boolean zoneUsesSingleTap(View v, float x) {
+        float w = Math.max(1f, v.getWidth());
+        if (x < w / 3f || x > 2f * w / 3f) {
+            return AppSettings.playerBool(this, AppSettings.PS_GEST_SINGLE_SIDES);
+        }
+        return AppSettings.playerBool(this, AppSettings.PS_GEST_SINGLE_CENTER);
+    }
+
+    /** What a lone tap does, once the double-tap window has passed. */
+    private void runSingleTapAction(View v) {
+        if (locked) {
+            showUnlockBriefly();
+            return;
+        }
+        float w = Math.max(1f, v.getWidth());
+        float h = Math.max(1f, v.getHeight());
+        boolean singleCenter = AppSettings.playerBool(this,
+                AppSettings.PS_GEST_SINGLE_CENTER);
+        // With the centre in single-tap mode, the controls move to a
+        // tap near the top edge.
+        if (singleCenter && pendingTapY < h * 0.15f) {
+            toggleOverlay();
+            return;
+        }
+        boolean side = pendingTapX < w / 3f || pendingTapX > 2f * w / 3f;
+        if (side && AppSettings.playerBool(this,
+                AppSettings.PS_GEST_SINGLE_SIDES)
+                && !AppSettings.playerBool(this,
+                        AppSettings.PS_GEST_PREVENT_TAP_SEEK)
+                && prepared) {
+            sideSeek(v, pendingTapX, pendingTapY);
+            scheduleHide();
+            return;
+        }
+        if (!side && singleCenter && prepared) {
+            togglePlayPause();
+            return;
+        }
+        toggleOverlay();
+    }
+
+    private void doDoubleTap(View v, float x, float y) {
         if (locked) {
             showUnlockBriefly();
             return;
@@ -848,27 +1007,141 @@ public class PlayerActivity extends Activity {
             return;
         }
         float w = Math.max(1f, v.getWidth());
-        int pos = videoView.getCurrentPosition();
-        int dur = videoView.getDuration();
-        if (x < w / 3f) {
-            int target = Math.max(0, pos - seekMs());
-            videoView.seekTo(target);
-            showDtIndicator("-" + seekSecondsSetting + "s", target);
-        } else if (x > 2f * w / 3f) {
-            int target = dur > 0 ? Math.min(dur, pos + seekMs()) : pos + seekMs();
-            videoView.seekTo(target);
-            showDtIndicator("+" + seekSecondsSetting + "s", target);
+        if (x < w / 3f || x > 2f * w / 3f) {
+            if (AppSettings.playerBool(this,
+                    AppSettings.PS_GEST_PREVENT_TAP_SEEK)) {
+                scheduleHide();
+                return; // tap seeking is switched off entirely
+            }
+            sideSeek(v, x, y);
         } else {
             togglePlayPause();
         }
         scheduleHide();
     }
 
+    /**
+     * Seeks by the Settings seek duration toward the tapped side
+     * (honouring "Reverse left/right double-tap") and shows the
+     * feedback: the circular overlay (2.9) when enabled, otherwise
+     * the classic centre pill.
+     */
+    private void sideSeek(View v, float x, float y) {
+        if (!prepared) return;
+        float w = Math.max(1f, v.getWidth());
+        boolean rightSide = x > 2f * w / 3f;
+        boolean forward = rightSide ^ AppSettings.playerBool(this,
+                AppSettings.PS_GEST_REVERSE_TAP);
+        int pos = videoView.getCurrentPosition();
+        int dur = videoView.getDuration();
+        int target = forward
+                ? (dur > 0 ? Math.min(dur, pos + seekMs()) : pos + seekMs())
+                : Math.max(0, pos - seekMs());
+        seekToPos(target);
+        String delta = (forward ? "+" : "−") + seekSecondsSetting + "s";
+        if (AppSettings.playerBool(this, AppSettings.PS_CIRCULAR_DT)) {
+            String time = AppSettings.playerBool(this,
+                    AppSettings.PS_SHOW_SEEK_TIME)
+                    ? VideoItem.formatDuration(target) : null;
+            seekFx.showFx(x, y, delta, time,
+                    AppSettings.playerBool(this, AppSettings.PS_DT_RIPPLE),
+                    AppSettings.playerBool(this, AppSettings.PS_BOUNCY));
+        } else {
+            showDtIndicator(delta, target);
+        }
+    }
+
     private void showDtIndicator(String deltaLabel, int targetMs) {
-        dtIndicator.setText(deltaLabel + "  •  " + VideoItem.formatDuration(targetMs));
+        // "Show seek time" (2.9): off = the pill shows only ±seconds.
+        if (AppSettings.playerBool(this, AppSettings.PS_SHOW_SEEK_TIME)) {
+            dtIndicator.setText(deltaLabel + "  •  "
+                    + VideoItem.formatDuration(targetMs));
+        } else {
+            dtIndicator.setText(deltaLabel);
+        }
+        popIn(dtIndicator);
         dtIndicator.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideDtRunnable);
         handler.postDelayed(hideDtRunnable, 700);
+    }
+
+    /**
+     * Bouncy pop-in for the indicator pills (2.9 aesthetic). Only
+     * fires on the hidden→visible transition, so a pill that updates
+     * continuously during a swipe does not keep re-popping.
+     */
+    private void popIn(View view) {
+        if (view.getVisibility() == View.VISIBLE) return;
+        if (!AppSettings.playerBool(this, AppSettings.PS_BOUNCY)) {
+            // Also repairs a scale left mid-pop by an earlier bounce.
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            return;
+        }
+        view.setScaleX(0.7f);
+        view.setScaleY(0.7f);
+        view.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                .setInterpolator(new OvershootInterpolator(2f)).start();
+    }
+
+    /**
+     * Target of a subtitle swipe (2.9): the start of the next cue
+     * (forward) or the previous cue (back), translated back into
+     * playback time by the subtitle delay. -1 when there is no cue
+     * in that direction. extCues is sorted by start time.
+     */
+    private int subtitleSeekTarget(boolean forward) {
+        if (extCues == null || extCues.isEmpty() || !prepared) return -1;
+        int delay = AppSettings.subDelayMs(this);
+        long t = (long) startPosition - delay; // position on the cue timeline
+        int dur = videoView.getDuration();
+        long cueStart;
+        if (forward) {
+            cueStart = -1;
+            for (Subtitles.Cue cue : extCues) {
+                if (cue.startMs > t + 200) {
+                    cueStart = cue.startMs;
+                    break;
+                }
+            }
+        } else {
+            cueStart = -1;
+            for (Subtitles.Cue cue : extCues) {
+                if (cue.startMs < t - 200) {
+                    cueStart = cue.startMs;
+                } else {
+                    break;
+                }
+            }
+        }
+        if (cueStart < 0) return -1;
+        long target = cueStart + delay;
+        if (target < 0) target = 0;
+        if (dur > 0 && target > dur) target = dur;
+        return (int) target;
+    }
+
+    private void showSubtitleSeekIndicator(int targetMs) {
+        handler.removeCallbacks(hideIndicatorsRunnable);
+        seekIndicator.setText("CC  " + VideoItem.formatDuration(targetMs));
+        popIn(seekIndicator);
+        seekIndicator.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * "Show seekbar when seeking" (2.9): a gesture seek temporarily
+     * reveals the controls (the seek-bar row is part of them) while
+     * seeking; they drop again when the gesture ends.
+     */
+    private void maybeRevealSeekbar() {
+        if (locked) return;
+        if (!AppSettings.playerBool(this,
+                AppSettings.PS_SHOW_SEEKBAR_SEEKING)) return;
+        if (overlay.getVisibility() != View.VISIBLE) {
+            overlay.setVisibility(View.VISIBLE);
+            handler.removeCallbacks(hideRunnable);
+            tempSeekReveal = true;
+        }
     }
 
     private void endBoost() {
@@ -911,6 +1184,7 @@ public class PlayerActivity extends Activity {
                 (FrameLayout.LayoutParams) gesturePill.getLayoutParams();
         lp.gravity = Gravity.CENTER_VERTICAL | (brightness ? Gravity.START : Gravity.END);
         gesturePill.setLayoutParams(lp);
+        popIn(gesturePill);
         gesturePill.setVisibility(View.VISIBLE);
         int barHeight = gestureBar.getHeight();
         if (barHeight <= 0) {
@@ -931,8 +1205,15 @@ public class PlayerActivity extends Activity {
     private void showSeekIndicator(int targetMs, int deltaMs) {
         handler.removeCallbacks(hideIndicatorsRunnable);
         String sign = deltaMs >= 0 ? "+" : "−";
-        seekIndicator.setText(VideoItem.formatDuration(targetMs)
-                + "  (" + sign + VideoItem.formatDuration(Math.abs(deltaMs)) + ")");
+        String delta = sign + VideoItem.formatDuration(Math.abs(deltaMs));
+        // "Show seek time" (2.9): off = the pill shows only ±delta.
+        if (AppSettings.playerBool(this, AppSettings.PS_SHOW_SEEK_TIME)) {
+            seekIndicator.setText(VideoItem.formatDuration(targetMs)
+                    + "  (" + delta + ")");
+        } else {
+            seekIndicator.setText(delta);
+        }
+        popIn(seekIndicator);
         seekIndicator.setVisibility(View.VISIBLE);
     }
 
@@ -1636,6 +1917,88 @@ public class PlayerActivity extends Activity {
         int padV = Math.round(4 * d);
         subtitleText.setPadding(padH, padV, padH, padV);
         subtitleText.setShadowLayer(3f, 0f, 1.5f, 0xCC000000);
+        applySubtitleOffset();
+    }
+
+    /**
+     * Positions the subtitle line: the layout's base bottom margin
+     * plus the dragged offset (2.9), stored as a percent of the
+     * player height in AppSettings. Positive moves the line up.
+     */
+    private void applySubtitleOffset() {
+        if (subtitleText == null) return;
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) subtitleText.getLayoutParams();
+        float d = getResources().getDisplayMetrics().density;
+        int base = Math.round(96f * d);
+        int h = videoContainer != null ? videoContainer.getHeight() : 0;
+        if (h <= 0) {
+            // Not laid out yet: keep the base margin; onCreate's
+            // style apply runs again via the container post below.
+            lp.bottomMargin = base;
+            subtitleText.setLayoutParams(lp);
+            if (videoContainer != null) {
+                videoContainer.post(this::applySubtitleOffset);
+            }
+            return;
+        }
+        int shift = Math.round(
+                AppSettings.subOffsetPct(this) / 100f * h);
+        int margin = base + shift;
+        int max = Math.round(h * 0.8f);
+        if (margin < Math.round(8f * d)) margin = Math.round(8f * d);
+        if (margin > max) margin = max;
+        if (lp.bottomMargin != margin) {
+            lp.bottomMargin = margin;
+            subtitleText.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * "Drag subtitle to reposition" (2.9): with the switch on and a
+     * subtitle actually showing, dragging the subtitle line up or
+     * down rewrites the stored offset the renderer uses. The listener
+     * only claims touches while a subtitle is visible, so the video
+     * tap gestures underneath are untouched the rest of the time.
+     */
+    private void setupSubtitleDrag() {
+        final float[] dragStartY = new float[1];
+        final float[] dragStartPct = new float[1];
+        final boolean[] dragging = new boolean[1];
+        subtitleText.setOnTouchListener((v, event) -> {
+            if (!AppSettings.playerBool(this, AppSettings.PS_GEST_SUB_DRAG)
+                    || subtitleText.getVisibility() != View.VISIBLE
+                    || locked) {
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dragStartY[0] = event.getRawY();
+                    dragStartPct[0] = AppSettings.subOffsetPct(this);
+                    dragging[0] = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = event.getRawY() - dragStartY[0];
+                    if (Math.abs(dy) > touchSlop) dragging[0] = true;
+                    if (dragging[0]) {
+                        int h = videoContainer != null
+                                ? videoContainer.getHeight() : 0;
+                        if (h > 0) {
+                            // Dragging up (dy negative) raises the line.
+                            AppSettings.setSubOffsetPct(this,
+                                    dragStartPct[0] - dy * 100f / h);
+                            applySubtitleOffset();
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    return true;
+                default:
+                    return false;
+            }
+        });
     }
 
     // -- Subtitle settings --
@@ -1966,6 +2329,785 @@ public class PlayerActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
+    // Player panel (2.9): applying the sheet's switches
+    // ------------------------------------------------------------------
+
+    /**
+     * True when the controls follow the Light app theme: the
+     * "Player always dark mode" switch is off AND the app theme is
+     * Light. (With a Dark app theme the player looks the same
+     * either way.)
+     */
+    private boolean playerLightControls() {
+        return !AppSettings.playerBool(this, AppSettings.PS_ALWAYS_DARK)
+                && AppSettings.isLightTheme(this);
+    }
+
+    private int accentColorValue() {
+        switch (AppSettings.accent(this)) {
+            case AppSettings.ACCENT_PURPLE: return getColor(R.color.accent_purple);
+            case AppSettings.ACCENT_BLUE: return getColor(R.color.accent_blue);
+            default: return getColor(R.color.accent_cyan);
+        }
+    }
+
+    private int dp(float v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    /**
+     * Applies every player-panel switch that has a visible effect:
+     * button visibility, glass seek-bar, white progress, icon skin
+     * (dark/light glass circles) and control tinting. Called on
+     * create and after every sheet toggle.
+     */
+    private void applyPlayerPanelSettings() {
+        if (prevBtn == null || seekBar == null) return;
+        boolean light = playerLightControls();
+
+        int pnVis = AppSettings.playerBool(this, AppSettings.PS_SHOW_PREV_NEXT)
+                ? View.VISIBLE : View.GONE;
+        prevBtn.setVisibility(pnVis);
+        nextBtn.setVisibility(pnVis);
+        backgroundBtn.setVisibility(AppSettings.playerBool(this,
+                AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
+
+        if (AppSettings.playerBool(this, AppSettings.PS_GLASS_SEEKBAR)) {
+            seekRow.setBackgroundResource(light
+                    ? R.drawable.seekbar_glass_bg_light
+                    : R.drawable.seekbar_glass_bg);
+            seekRow.setPadding(dp(10), dp(4), dp(10), dp(4));
+        } else {
+            seekRow.setBackground(null);
+            seekRow.setPadding(0, 0, 0, 0);
+        }
+        seekBar.setProgressDrawable(getDrawable(AppSettings.playerBool(this,
+                AppSettings.PS_WHITE_PROGRESS)
+                ? R.drawable.seek_progress_white : R.drawable.seek_progress));
+
+        int btnBg = light ? R.drawable.player_btn_glass_light : R.drawable.circle_bg;
+        int[] buttonIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
+                R.id.btn_background, R.id.btn_more, R.id.btn_lock,
+                R.id.btn_aspect, R.id.btn_pip, R.id.btn_rotate,
+                R.id.btn_prev, R.id.btn_rew, R.id.btn_play_pause,
+                R.id.btn_ff, R.id.btn_next, R.id.btn_play_center,
+                R.id.btn_unlock};
+        for (int id : buttonIds) {
+            View b = findViewById(id);
+            if (b != null) b.setBackgroundResource(btnBg);
+        }
+        int pillBg = light ? R.drawable.player_title_pill_light
+                : R.drawable.player_title_pill;
+        playerTitle.setBackgroundResource(pillBg);
+        speedBtn.setBackgroundResource(pillBg);
+
+        // Icon tint: accent when controls match the theme, dark ink
+        // on the light skin, plain white otherwise.
+        int tint;
+        if (AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)) {
+            tint = accentColorValue();
+        } else if (light) {
+            tint = 0xFF14282C;
+        } else {
+            tint = 0xFFFFFFFF;
+        }
+        ColorStateList tintList = ColorStateList.valueOf(tint);
+        for (int id : buttonIds) {
+            View b = findViewById(id);
+            if (b instanceof ImageButton) {
+                ((ImageButton) b).setImageTintList(tintList);
+            }
+        }
+        unlockBtn.setImageTintList(tintList);
+
+        int ink = light ? 0xFF14282C : 0xFFFFFFFF;
+        playerTitle.setTextColor(ink);
+        timeCurrent.setTextColor(ink);
+        timeTotal.setTextColor(ink);
+        speedBtn.setTextColor(AppSettings.playerBool(this,
+                AppSettings.PS_MATCH_THEME) ? tint : ink);
+        int indBg = light ? R.drawable.seek_indicator_bg_light
+                : R.drawable.seek_indicator_bg;
+        seekIndicator.setBackgroundResource(indBg);
+        seekIndicator.setTextColor(ink);
+        dtIndicator.setBackgroundResource(indBg);
+        dtIndicator.setTextColor(ink);
+        boostBadge.setBackgroundResource(indBg);
+        boostBadge.setTextColor(ink);
+        updateScreenOnFlag();
+    }
+
+    // ------------------------------------------------------------------
+    // Player settings sheet (2.9)
+    // ------------------------------------------------------------------
+
+    private static final int SHEET_TAB_CONTROLS = 0;
+    private static final int SHEET_TAB_GESTURES = 1;
+    private static final int SHEET_TAB_INTERACTION = 2;
+    private static final int SHEET_TAB_AESTHETICS = 3;
+    private static final String[] SHEET_TAB_NAMES =
+            {"Controls", "Gestures", "Interaction", "Aesthetics"};
+    private static final int[] SHEET_TAB_ICONS = {
+            R.drawable.ic_tab_controls, R.drawable.ic_tab_gestures,
+            R.drawable.ic_tab_interaction, R.drawable.ic_tab_aesthetics};
+
+    private Dialog sheetDialog;
+    private LinearLayout sheetRows;
+    private int sheetTab = SHEET_TAB_CONTROLS;
+    private boolean sheetLight;
+    private int sheetInk;
+    private int sheetSub;
+    private final TextView[] sheetTabLabels = new TextView[4];
+    private final ImageView[] sheetTabIcons = new ImageView[4];
+    private final View[] sheetTabUnderlines = new View[4];
+
+    private void showPlayerSettingsSheet() {
+        handler.removeCallbacks(hideRunnable);
+        sheetLight = playerLightControls();
+        sheetInk = sheetLight ? 0xFF14282C : 0xFFFFFFFF;
+        sheetSub = sheetLight ? 0xFF5C7478 : 0xFF9FB8BA;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(sheetLight
+                ? R.drawable.player_sheet_bg_light : R.drawable.player_sheet_bg);
+        root.setPadding(dp(20), dp(10), dp(20), dp(14));
+
+        // Drag handle (dragging it down dismisses the sheet).
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setGravity(Gravity.CENTER_HORIZONTAL);
+        View handle = new View(this);
+        android.graphics.drawable.GradientDrawable handleBg =
+                new android.graphics.drawable.GradientDrawable();
+        handleBg.setCornerRadius(dp(2));
+        handleBg.setColor(sheetLight ? 0x40000000 : 0x4DFFFFFF);
+        handle.setBackground(handleBg);
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        handleLp.bottomMargin = dp(10);
+        header.addView(handle, handleLp);
+        TextView title = new TextView(this);
+        title.setText("Player settings");
+        title.setTextColor(sheetInk);
+        title.setTextSize(17);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        header.addView(title, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(header);
+        attachSheetDrag(header, root);
+
+        // Tab bar: icon + label, selected tab underlined (reference).
+        LinearLayout tabBar = new LinearLayout(this);
+        tabBar.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tabBarLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tabBarLp.topMargin = dp(12);
+        tabBarLp.bottomMargin = dp(4);
+        root.addView(tabBar, tabBarLp);
+        for (int i = 0; i < SHEET_TAB_NAMES.length; i++) {
+            final int tab = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            item.setPadding(0, dp(6), 0, 0);
+            item.setClickable(true);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(SHEET_TAB_ICONS[i]);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+            TextView label = new TextView(this);
+            label.setText(SHEET_TAB_NAMES[i]);
+            label.setTextSize(12);
+            LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            labelLp.topMargin = dp(3);
+            item.addView(label, labelLp);
+            View underline = new View(this);
+            LinearLayout.LayoutParams underLp = new LinearLayout.LayoutParams(dp(30), dp(2));
+            underLp.topMargin = dp(6);
+            item.addView(underline, underLp);
+            sheetTabIcons[i] = icon;
+            sheetTabLabels[i] = label;
+            sheetTabUnderlines[i] = underline;
+            item.setOnClickListener(v -> selectSheetTab(tab));
+            tabBar.addView(item, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.52f);
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, maxH);
+        sheetRows = new LinearLayout(this);
+        sheetRows.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(sheetRows);
+        root.addView(scroll, scrollLp);
+
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                    Color.TRANSPARENT));
+        }
+        sheetDialog = dialog;
+        selectSheetTab(sheetTab);
+        dialog.setOnDismissListener(d -> {
+            if (sheetDialog == dialog) sheetDialog = null;
+            if (!isFinishing()) scheduleHide();
+        });
+        dialog.show();
+    }
+
+    /** Dragging the sheet's header downward dismisses it. */
+    private void attachSheetDrag(View header, final View sheetRoot) {
+        final float[] startY = new float[1];
+        final float[] dy = new float[1];
+        header.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY[0] = event.getRawY();
+                    dy[0] = 0f;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    dy[0] = Math.max(0f, event.getRawY() - startY[0]);
+                    sheetRoot.setTranslationY(dy[0]);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (dy[0] > dp(64) && sheetDialog != null) {
+                        sheetDialog.dismiss();
+                    } else {
+                        sheetRoot.animate().translationY(0f)
+                                .setDuration(150).start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private void selectSheetTab(int tab) {
+        sheetTab = tab;
+        for (int i = 0; i < SHEET_TAB_NAMES.length; i++) {
+            boolean selected = i == tab;
+            sheetTabLabels[i].setTextColor(selected ? sheetInk : sheetSub);
+            sheetTabLabels[i].setTypeface(selected
+                    ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            sheetTabIcons[i].setImageTintList(ColorStateList.valueOf(
+                    selected ? sheetInk : sheetSub));
+            sheetTabUnderlines[i].setBackgroundColor(selected
+                    ? accentColorValue() : Color.TRANSPARENT);
+        }
+        buildSheetRows();
+    }
+
+    private void buildSheetRows() {
+        if (sheetRows == null) return;
+        sheetRows.removeAllViews();
+        switch (sheetTab) {
+            case SHEET_TAB_CONTROLS: buildControlsRows(); break;
+            case SHEET_TAB_GESTURES: buildGesturesRows(); break;
+            case SHEET_TAB_INTERACTION: buildInteractionRows(); break;
+            default: buildAestheticsRows(); break;
+        }
+    }
+
+    // -- Row builders --
+
+    private void addToggleRow(String title, String subtitle,
+                              java.util.function.Supplier<Boolean> getter,
+                              java.util.function.Consumer<Boolean> setter,
+                              boolean enabled) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+        if (!enabled) row.setAlpha(0.45f);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(sheetInk);
+        t.setTextSize(15);
+        texts.addView(t);
+        if (subtitle != null) {
+            TextView s = new TextView(this);
+            s.setText(subtitle);
+            s.setTextColor(sheetSub);
+            s.setTextSize(12.5f);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = dp(2);
+            texts.addView(s, sLp);
+        }
+        row.addView(texts, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(makeToggle(getter.get(), enabled, on -> {
+            setter.accept(on);
+            if (sheetTab == SHEET_TAB_INTERACTION) {
+                // The ripple row's enabled state follows "circular".
+                buildSheetRows();
+            }
+        }));
+        sheetRows.addView(row);
+        addSheetDivider();
+    }
+
+    /** A sheet row wired straight to one AppSettings PS_* switch. */
+    private void addPsRow(String title, String subtitle, final String key) {
+        addToggleRow(title, subtitle,
+                () -> AppSettings.playerBool(this, key),
+                on -> {
+                    AppSettings.setPlayerBool(this, key, on);
+                    applyPlayerPanelSettings();
+                }, true);
+    }
+
+    private void addActionRow(int iconRes, String title, String value,
+                              final Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(12), 0, dp(12));
+        row.setClickable(true);
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(ColorStateList.valueOf(sheetInk));
+        LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        iconLp.setMarginEnd(dp(12));
+        row.addView(icon, iconLp);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(sheetInk);
+        t.setTextSize(15);
+        row.addView(t, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (value != null && !value.isEmpty()) {
+            TextView v = new TextView(this);
+            v.setText(value);
+            v.setTextColor(sheetSub);
+            v.setTextSize(13);
+            row.addView(v);
+        }
+        row.setOnClickListener(view -> {
+            if (sheetDialog != null) sheetDialog.dismiss();
+            action.run();
+        });
+        sheetRows.addView(row);
+        addSheetDivider();
+    }
+
+    private void addSheetDivider() {
+        View div = new View(this);
+        div.setBackgroundColor(sheetLight ? 0x1A000000 : 0x1AFFFFFF);
+        sheetRows.addView(div, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 1));
+    }
+
+    /**
+     * The reference-style pill toggle: white pill with a dark ✓ knob
+     * when on, outlined pill with a grey ✕ knob when off (colours
+     * invert on the light sheet skin).
+     */
+    private View makeToggle(boolean on, boolean enabled,
+                            java.util.function.Consumer<Boolean> onFlip) {
+        FrameLayout pill = new FrameLayout(this);
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(28)));
+        final TextView knob = new TextView(this);
+        knob.setGravity(Gravity.CENTER);
+        knob.setTextSize(11);
+        knob.setTypeface(Typeface.DEFAULT_BOLD);
+        FrameLayout.LayoutParams knobLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+        knobLp.leftMargin = dp(3);
+        knobLp.rightMargin = dp(3);
+        knobLp.topMargin = dp(3);
+        pill.addView(knob, knobLp);
+        final boolean[] state = {on};
+        styleToggle(pill, knob, on);
+        if (enabled) {
+            pill.setClickable(true);
+            pill.setOnClickListener(v -> {
+                state[0] = !state[0];
+                styleToggle(pill, knob, state[0]);
+                onFlip.accept(state[0]);
+            });
+        }
+        return pill;
+    }
+
+    private void styleToggle(FrameLayout pill, TextView knob, boolean on) {
+        android.graphics.drawable.GradientDrawable track =
+                new android.graphics.drawable.GradientDrawable();
+        track.setCornerRadius(dp(14));
+        android.graphics.drawable.GradientDrawable knobBg =
+                new android.graphics.drawable.GradientDrawable();
+        knobBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) knob.getLayoutParams();
+        if (on) {
+            track.setColor(sheetLight ? 0xFF14282C : 0xFFFFFFFF);
+            knobBg.setColor(sheetLight ? 0xFFFFFFFF : 0xFF1C2B30);
+            knob.setText("✓");
+            knob.setTextColor(sheetLight ? 0xFF14282C : 0xFFFFFFFF);
+            lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        } else {
+            track.setColor(sheetLight ? 0x14000000 : 0x26FFFFFF);
+            track.setStroke(1, sheetLight ? 0x40000000 : 0x59FFFFFF);
+            knobBg.setColor(0xFF8A9BA0);
+            knob.setText("✕");
+            knob.setTextColor(0xFFFFFFFF);
+            lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+        }
+        pill.setBackground(track);
+        knob.setBackground(knobBg);
+        knob.setLayoutParams(lp);
+    }
+
+    // -- Tab contents --
+
+    private void buildControlsRows() {
+        addPsRow("Show previous/next buttons",
+                "Show the queue previous and next buttons in the player",
+                AppSettings.PS_SHOW_PREV_NEXT);
+        addPsRow("Show background-play button",
+                "Show the background-play button in the player's top bar",
+                AppSettings.PS_SHOW_BACKGROUND);
+        addActionRow(R.drawable.ic_sleep, "Sleep timer",
+                sleepMinutes > 0 ? sleepMinutes + " min" : "Off",
+                this::showSleepDialog);
+        addActionRow(R.drawable.ic_info, "Media info", "",
+                this::showMediaInfo);
+    }
+
+    private void buildGesturesRows() {
+        addPsRow("Brightness gestures",
+                "Swipe up or down on the left half to change brightness",
+                AppSettings.PS_GEST_BRIGHTNESS);
+        addPsRow("Volume gestures",
+                "Swipe up or down on the right half to change volume",
+                AppSettings.PS_GEST_VOLUME);
+        addPsRow("Horizontal swipe to seek",
+                "Swipe sideways anywhere to scrub through the video",
+                AppSettings.PS_GEST_SEEK);
+        addPsRow("Pinch to zoom",
+                "Pinch to zoom the video up to 3×, then drag to pan",
+                AppSettings.PS_GEST_PINCH);
+        addPsRow("Reverse left/right double-tap",
+                "Swap which side seeks forward and which seeks back",
+                AppSettings.PS_GEST_REVERSE_TAP);
+        addPsRow("Single tap for left/right gesture",
+                "Tap once on the left or right side to seek, instead of double-tapping",
+                AppSettings.PS_GEST_SINGLE_SIDES);
+        addPsRow("Single tap for center gesture",
+                "Single tap in the middle plays or pauses; tap near the top edge to show or hide the controls",
+                AppSettings.PS_GEST_SINGLE_CENTER);
+        addPsRow("Prevent seeking on accidental taps",
+                "Only the seek bar can seek; tap and swipe seeking is off",
+                AppSettings.PS_GEST_PREVENT_TAP_SEEK);
+        addPsRow("Swipe to subtitle seek",
+                "With an external subtitle file, swipe sideways along the top or bottom edge to jump between subtitle lines",
+                AppSettings.PS_GEST_SUB_SWIPE);
+        addPsRow("Drag subtitle to reposition",
+                "Drag the subtitle text up or down to move it",
+                AppSettings.PS_GEST_SUB_DRAG);
+    }
+
+    private void buildInteractionRows() {
+        addToggleRow("Autoplay next video",
+                "Automatically play the next video when the current one ends (same setting as the Settings tab)",
+                () -> AppSettings.autoPlayNext(this),
+                on -> AppSettings.setAutoPlayNext(this, on), true);
+        addPsRow("Save position on quit",
+                "Remember where you left off. Off: positions are not saved and videos start from the beginning",
+                AppSettings.PS_SAVE_POSITION);
+        addPsRow("Show seekbar when seeking",
+                "Temporarily show the controls while gesture seeking",
+                AppSettings.PS_SHOW_SEEKBAR_SEEKING);
+        addPsRow("Show seek time",
+                "Seek indicators show the target time as well as the jump size",
+                AppSettings.PS_SHOW_SEEK_TIME);
+        addPsRow("Show circular double tap seek",
+                "Draw a circular seek overlay at the tap point",
+                AppSettings.PS_CIRCULAR_DT);
+        boolean circular = AppSettings.playerBool(this, AppSettings.PS_CIRCULAR_DT);
+        addToggleRow("Show ripple when double tap seeking",
+                "Animate the circle expanding; off shows a still ring",
+                () -> AppSettings.playerBool(this, AppSettings.PS_DT_RIPPLE),
+                on -> AppSettings.setPlayerBool(this,
+                        AppSettings.PS_DT_RIPPLE, on),
+                circular);
+        addPsRow("Use precise seeking",
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        ? "Seek to the closest frame instead of the previous keyframe"
+                        : "Needs Android 8 or newer; this device uses standard seeking",
+                AppSettings.PS_PRECISE_SEEK);
+        addPsRow("Keep screen on when paused",
+                "Prevent the screen timeout while a video is paused",
+                AppSettings.PS_KEEP_SCREEN_PAUSED);
+        addPsRow("Auto Picture-in-Picture",
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        ? "Automatically enter PiP when leaving the player while a video is playing"
+                        : "Needs Android 8 or newer",
+                AppSettings.PS_AUTO_PIP);
+    }
+
+    private void buildAestheticsRows() {
+        addPsRow("Glass seekbar background",
+                "Put the seek bar inside a glass pill",
+                AppSettings.PS_GLASS_SEEKBAR);
+        addPsRow("White video progress bar",
+                "Make the seek bar progress white instead of the accent colour",
+                AppSettings.PS_WHITE_PROGRESS);
+        addPsRow("Bouncy animations",
+                "Seek and gesture indicators pop in with a bounce",
+                AppSettings.PS_BOUNCY);
+        addPsRow("Match player controls to theme",
+                "Colour the player buttons with the chosen accent colour",
+                AppSettings.PS_MATCH_THEME);
+        addToggleRow("Player always dark mode",
+                "Off: the controls follow the app's Light theme",
+                () -> AppSettings.playerBool(this, AppSettings.PS_ALWAYS_DARK),
+                on -> {
+                    AppSettings.setPlayerBool(this,
+                            AppSettings.PS_ALWAYS_DARK, on);
+                    applyPlayerPanelSettings();
+                    // Re-skin the open sheet to match.
+                    if (sheetDialog != null) {
+                        sheetDialog.dismiss();
+                        showPlayerSettingsSheet();
+                    }
+                }, true);
+    }
+
+    // ------------------------------------------------------------------
+    // Media info (2.9): real data from MediaExtractor / retriever
+    // ------------------------------------------------------------------
+
+    private void showMediaInfo() {
+        final String uriStr = qIndex < qUris.size() ? qUris.get(qIndex) : currentPath;
+        final String path = currentPath;
+        final String title = qIndex < qTitles.size() ? qTitles.get(qIndex) : "";
+        final int vw = videoWidth;
+        final int vh = videoHeight;
+        final int durMs = prepared && videoView != null ? videoView.getDuration() : 0;
+        new Thread(() -> {
+            StringBuilder sb = new StringBuilder();
+            String name = title;
+            if (name == null || name.isEmpty()) {
+                name = path != null ? path : "";
+                int slash = name.lastIndexOf('/');
+                if (slash >= 0 && slash + 1 < name.length()) {
+                    name = name.substring(slash + 1);
+                }
+            }
+            sb.append("File: ").append(name);
+
+            long duration = durMs;
+            long bitrate = -1;
+            long size = -1;
+            String fpsText = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                boolean hasSource = setRetrieverSource(retriever, uriStr, path);
+                if (hasSource) {
+                    String d = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_DURATION);
+                    if (d != null && duration <= 0) {
+                        duration = Long.parseLong(d.trim());
+                    }
+                    String b = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_BITRATE);
+                    if (b != null) bitrate = Long.parseLong(b.trim());
+                    String f = retriever.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
+                    if (f != null) fpsText = f.trim();
+                }
+            } catch (Exception ignored) {
+                // Partial info is fine; what we have still shows.
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                }
+            }
+
+            String videoCodec = null;
+            String audioCodec = null;
+            MediaExtractor extractor = new MediaExtractor();
+            try {
+                boolean hasSource = setExtractorSource(extractor, uriStr, path);
+                if (hasSource) {
+                    for (int i = 0; i < extractor.getTrackCount(); i++) {
+                        MediaFormat fmt = extractor.getTrackFormat(i);
+                        String mime = fmt.containsKey(MediaFormat.KEY_MIME)
+                                ? fmt.getString(MediaFormat.KEY_MIME) : null;
+                        if (mime == null) continue;
+                        if (mime.startsWith("video/") && videoCodec == null) {
+                            videoCodec = friendlyCodec(mime);
+                            if (fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                                fpsText = String.valueOf(
+                                        fmt.getInteger(MediaFormat.KEY_FRAME_RATE));
+                            }
+                        } else if (mime.startsWith("audio/") && audioCodec == null) {
+                            audioCodec = friendlyCodec(mime);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Streams that refuse extraction just omit codec lines.
+            } finally {
+                try {
+                    extractor.release();
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (path != null && !path.startsWith("http")
+                    && !path.startsWith("content://")) {
+                File f = new File(path);
+                if (f.isFile()) size = f.length();
+            } else if (uriStr != null && uriStr.startsWith("content://")) {
+                Cursor c = null;
+                try {
+                    c = getContentResolver().query(Uri.parse(uriStr),
+                            new String[]{OpenableColumns.SIZE}, null, null, null);
+                    if (c != null && c.moveToFirst()) size = c.getLong(0);
+                } catch (Exception ignored) {
+                } finally {
+                    if (c != null) c.close();
+                }
+            }
+
+            if (vw > 0 && vh > 0) {
+                sb.append("\nResolution: ").append(vw).append(" × ").append(vh);
+            }
+            if (duration > 0) {
+                sb.append("\nDuration: ")
+                        .append(VideoItem.formatDuration((int) duration));
+            }
+            if (size >= 0) {
+                sb.append("\nSize: ").append(formatBytes(size));
+            }
+            if (videoCodec != null) {
+                sb.append("\nVideo codec: ").append(videoCodec);
+            }
+            if (audioCodec != null) {
+                sb.append("\nAudio codec: ").append(audioCodec);
+            }
+            if (fpsText != null) {
+                sb.append("\nFrame rate: ").append(fpsText).append(" fps");
+            }
+            if (bitrate > 0) {
+                sb.append("\nBitrate: ").append(formatBitrate(bitrate));
+            }
+            final String message = sb.toString();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                new AlertDialog.Builder(PlayerActivity.this)
+                        .setTitle("Media info")
+                        .setMessage(message)
+                        .setPositiveButton("OK", null)
+                        .show();
+                scheduleHide();
+            });
+        }, "vyron-media-info").start();
+        scheduleHide();
+    }
+
+    private boolean setRetrieverSource(MediaMetadataRetriever r,
+                                       String uriStr, String path) {
+        try {
+            if (uriStr != null && uriStr.startsWith("content://")) {
+                r.setDataSource(this, Uri.parse(uriStr));
+                return true;
+            }
+            if (path != null && path.startsWith("content://")) {
+                r.setDataSource(this, Uri.parse(path));
+                return true;
+            }
+            if (path != null) {
+                r.setDataSource(path);
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private boolean setExtractorSource(MediaExtractor ex,
+                                       String uriStr, String path) {
+        try {
+            if (uriStr != null && uriStr.startsWith("content://")) {
+                ex.setDataSource(this, Uri.parse(uriStr), null);
+                return true;
+            }
+            if (path != null && path.startsWith("content://")) {
+                ex.setDataSource(this, Uri.parse(path), null);
+                return true;
+            }
+            if (path != null) {
+                ex.setDataSource(path);
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    /** Short friendly codec names for the common MIME types. */
+    private static String friendlyCodec(String mime) {
+        switch (mime) {
+            case "video/avc": return "H.264 (AVC)";
+            case "video/hevc": return "H.265 (HEVC)";
+            case "video/av01": return "AV1";
+            case "video/x-vnd.on2.vp9": return "VP9";
+            case "video/x-vnd.on2.vp8": return "VP8";
+            case "video/mp4v-es": return "MPEG-4";
+            case "video/3gpp": return "H.263";
+            case "audio/mp4a-latm": return "AAC";
+            case "audio/mpeg": return "MP3";
+            case "audio/opus": return "Opus";
+            case "audio/ac3": return "AC-3";
+            case "audio/eac3": return "E-AC-3";
+            case "audio/flac": return "FLAC";
+            case "audio/x-ms-wma": return "WMA";
+            case "audio/vorbis": return "Vorbis";
+            case "audio/alac": return "ALAC";
+            default: return mime;
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        String[] units = {"KB", "MB", "GB"};
+        double v = bytes;
+        int u = -1;
+        while (v >= 1024 && u < units.length - 1) {
+            v /= 1024;
+            u++;
+        }
+        return String.format(Locale.US, "%.1f %s", v, units[u]);
+    }
+
+    private static String formatBitrate(long bitsPerSec) {
+        if (bitsPerSec >= 1_000_000) {
+            return String.format(Locale.US, "%.1f Mbps", bitsPerSec / 1_000_000.0);
+        }
+        return Math.max(1, bitsPerSec / 1000) + " kbps";
+    }
+
+    // ------------------------------------------------------------------
     // Overflow menu / speed dialog
     // ------------------------------------------------------------------
 
@@ -1987,6 +3129,8 @@ public class PlayerActivity extends Activity {
                     "Zoom (" + Math.round(zoomScale * 100f) + "%) — reset");
         }
         menu.getMenu().add(0, 12, 0, "Play in background (audio only)");
+        menu.getMenu().add(0, 13, 0, "Player settings…");
+        menu.getMenu().add(0, 14, 0, "Media info");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -2037,6 +3181,12 @@ public class PlayerActivity extends Activity {
                     return true;
                 case 12:
                     playInBackground();
+                    return true;
+                case 13:
+                    showPlayerSettingsSheet();
+                    return true;
+                case 14:
+                    showMediaInfo();
                     return true;
                 default:
                     return false;
@@ -2119,6 +3269,15 @@ public class PlayerActivity extends Activity {
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
+        // "Auto Picture-in-Picture" (2.9): leaving while playing
+        // shrinks to PiP instead of handing off to background audio.
+        if (!bgHandedOff && prepared && videoView != null
+                && videoView.isPlaying()
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && AppSettings.playerBool(this, AppSettings.PS_AUTO_PIP)) {
+            enterPip();
+            return;
+        }
         // The earliest reliable "user is leaving" signal: the app is
         // still in the foreground here, so starting the foreground
         // service is always allowed.
@@ -2248,10 +3407,52 @@ public class PlayerActivity extends Activity {
 
     private void savePosition() {
         if (!prepared || completed || videoView == null || currentPath == null) return;
+        // "Save position on quit" (2.9): off = never write positions.
+        if (!AppSettings.playerBool(this, AppSettings.PS_SAVE_POSITION)) return;
         int pos = videoView.getCurrentPosition();
         int dur = videoView.getDuration();
         if (pos > 0 && dur > 0 && pos < dur - 5000) {
             db.savePosition(currentPath, pos, dur);
+        }
+    }
+
+    /**
+     * User-facing seek (2.9): honours the "Use precise seeking"
+     * switch — on Android 8+ the underlying MediaPlayer seeks with
+     * SEEK_CLOSEST_SYNC (nearest frame) instead of the default
+     * previous-sync-frame seek. Internal seeks (resume, A-B loop,
+     * restarts) deliberately keep the plain VideoView seek.
+     */
+    private void seekToPos(int targetMs) {
+        if (videoView == null) return;
+        if (mediaPlayer != null && prepared
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && AppSettings.playerBool(this, AppSettings.PS_PRECISE_SEEK)) {
+            try {
+                mediaPlayer.seekTo(targetMs, MediaPlayer.SEEK_CLOSEST_SYNC);
+                return;
+            } catch (Exception ignored) {
+                // Fall through to the plain seek.
+            }
+        }
+        videoView.seekTo(targetMs);
+    }
+
+    /**
+     * Keep-screen-on management (2.9): the screen always stays on
+     * while a video is playing; while paused it stays on only when
+     * the "Keep screen on when paused" switch is on (off = the
+     * system timeout applies, as in the reference player).
+     */
+    private void updateScreenOnFlag() {
+        if (videoView == null) return;
+        boolean keep = videoView.isPlaying()
+                || (prepared && AppSettings.playerBool(this,
+                        AppSettings.PS_KEEP_SCREEN_PAUSED));
+        if (keep) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
 
@@ -2272,6 +3473,7 @@ public class PlayerActivity extends Activity {
             scheduleHide();
         }
         updatePlayPauseIcon();
+        updateScreenOnFlag();
     }
 
     private void updatePlayPauseIcon() {
@@ -2289,7 +3491,7 @@ public class PlayerActivity extends Activity {
         int dur = videoView.getDuration();
         if (target < 0) target = 0;
         if (dur > 0 && target > dur) target = dur;
-        videoView.seekTo(target);
+        seekToPos(target);
         scheduleHide();
     }
 
@@ -2398,6 +3600,8 @@ public class PlayerActivity extends Activity {
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         videoContainer.post(this::applyAspect);
+        // The subtitle offset is a percent of the player height.
+        videoContainer.post(this::applySubtitleOffset);
     }
 
     @Override
@@ -2417,6 +3621,7 @@ public class PlayerActivity extends Activity {
             videoView.pause();
         }
         updatePlayPauseIcon();
+        updateScreenOnFlag();
     }
 
     @Override

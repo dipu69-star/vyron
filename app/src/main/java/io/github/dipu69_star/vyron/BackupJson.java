@@ -72,6 +72,15 @@ public final class BackupJson {
         settings.put("tabNetwork", AppSettings.showNetworkTab(context));
         settings.put("backgroundPlay", AppSettings.backgroundPlay(context));
         settings.put("season", AppSettings.seasonChoice(context));
+        // Player panel (2.9): every sheet switch, under its pref name,
+        // plus the dragged subtitle offset.
+        JSONObject player = new JSONObject();
+        for (java.util.Map.Entry<String, Boolean> e
+                : AppSettings.PS_DEFAULTS.entrySet()) {
+            player.put(e.getKey(), AppSettings.playerBool(context, e.getKey()));
+        }
+        settings.put("player", player);
+        settings.put("subOffsetPct", AppSettings.subOffsetPct(context));
         // Deliberately NOT included: the subtitle font name (the font
         // file itself lives in private storage and is not portable),
         // the app-lock PIN, and server passwords / Jellyfin tokens.
@@ -311,6 +320,21 @@ public final class BackupJson {
             for (String k : AppSettings.SEASON_KEYS) {
                 if (k.equals(v)) AppSettings.setSeasonChoice(context, v);
             }
+        }
+        // Player panel (2.9): only keys we know about are applied;
+        // backups from before 2.9 simply have no "player" object.
+        JSONObject player = s.optJSONObject("player");
+        if (player != null) {
+            for (String key : AppSettings.PS_DEFAULTS.keySet()) {
+                if (player.has(key)) {
+                    AppSettings.setPlayerBool(context, key,
+                            player.optBoolean(key));
+                }
+            }
+        }
+        if (s.has("subOffsetPct")) {
+            AppSettings.setSubOffsetPct(context,
+                    (float) s.optDouble("subOffsetPct", 0));
         }
     }
 

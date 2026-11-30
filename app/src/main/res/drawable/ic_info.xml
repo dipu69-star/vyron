@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Media-info icon (2.9): an "i" inside a ring. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M3,12a9,9 0 1,0 18,0a9,9 0 1,0 -18,0M4.9,12a7.1,7.1 0 1,0 14.2,0a7.1,7.1 0 1,0 -14.2,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M11,10.2h2v6h-2zM10.65,7.4a1.35,1.35 0 1,0 2.7,0a1.35,1.35 0 1,0 -2.7,0" />
+</vector>

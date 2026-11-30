@@ -150,9 +150,12 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top bar: no background panel (2.7) — the title and icons
-             float directly over the video; the title carries a soft
-             text shadow for readability. -->
+        <!-- Top bar: no background panel (2.7) — controls float over
+             the video. 2.9 gives every button its own round glass
+             circle and the title a glass pill, like the reference
+             player; still no full-width bar. PlayerActivity swaps
+             these backgrounds for light variants when the controls
+             follow the Light app theme. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -167,7 +170,7 @@
                 android:id="@+id/btn_back"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:background="@drawable/circle_bg"
                 android:contentDescription="Back"
                 android:src="@android:drawable/ic_media_previous" />
 
@@ -176,13 +179,15 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
+                android:background="@drawable/player_title_pill"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:shadowColor="#CC000000"
-                android:shadowDx="0"
-                android:shadowDy="1.5"
-                android:shadowRadius="3"
+                android:paddingStart="14dp"
+                android:paddingTop="9dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="9dp"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -190,7 +195,8 @@
                 android:id="@+id/btn_audio"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_bg"
                 android:contentDescription="Audio track"
                 android:src="@drawable/ic_audio_track" />
 
@@ -198,7 +204,8 @@
                 android:id="@+id/btn_subs"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_bg"
                 android:contentDescription="Subtitles"
                 android:src="@drawable/ic_subtitle" />
 
@@ -206,7 +213,8 @@
                 android:id="@+id/btn_background"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_bg"
                 android:contentDescription="Play in background"
                 android:src="@drawable/ic_background_play" />
 
@@ -214,7 +222,8 @@
                 android:id="@+id/btn_more"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_bg"
                 android:contentDescription="More options"
                 android:src="@drawable/ic_more" />
         </LinearLayout>
@@ -258,7 +267,7 @@
                     android:id="@+id/btn_lock"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Lock controls"
                     android:src="@drawable/ic_lock" />
 
@@ -266,7 +275,8 @@
                     android:id="@+id/btn_aspect"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Aspect ratio"
                     android:src="@drawable/ic_aspect" />
 
@@ -274,12 +284,12 @@
                     android:id="@+id/btn_speed"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:padding="10dp"
-                    android:shadowColor="#CC000000"
-                    android:shadowDx="0"
-                    android:shadowDy="1.5"
-                    android:shadowRadius="3"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/player_title_pill"
+                    android:paddingStart="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="8dp"
                     android:text="1.0×"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -294,7 +304,7 @@
                     android:id="@+id/btn_pip"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Picture in picture"
                     android:src="@drawable/ic_pip" />
 
@@ -302,7 +312,8 @@
                     android:id="@+id/btn_rotate"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="4dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Rotate / fullscreen"
                     android:src="@android:drawable/ic_menu_rotate" />
             </LinearLayout>
@@ -318,7 +329,7 @@
                     android:id="@+id/btn_prev"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Previous video"
                     android:src="@android:drawable/ic_media_previous" />
 
@@ -326,7 +337,8 @@
                     android:id="@+id/btn_rew"
                     android:layout_width="52dp"
                     android:layout_height="52dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Back"
                     android:src="@android:drawable/ic_media_rew" />
 
@@ -334,7 +346,8 @@
                     android:id="@+id/btn_play_pause"
                     android:layout_width="64dp"
                     android:layout_height="64dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Play or pause"
                     android:src="@android:drawable/ic_media_pause" />
 
@@ -342,7 +355,8 @@
                     android:id="@+id/btn_ff"
                     android:layout_width="52dp"
                     android:layout_height="52dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Forward"
                     android:src="@android:drawable/ic_media_ff" />
 
@@ -350,13 +364,16 @@
                     android:id="@+id/btn_next"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_bg"
                     android:contentDescription="Next video"
                     android:src="@android:drawable/ic_media_next" />
             </LinearLayout>
 
-            <!-- Seek bar row -->
+            <!-- Seek bar row (2.9: id so the "Glass seekbar
+                 background" aesthetic can wrap it in a glass pill) -->
             <LinearLayout
+                android:id="@+id/seek_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -399,4 +416,13 @@
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
+
+    <!-- Circular double-tap seek effect (2.9): drawn above the
+         controls, never clickable, so touches fall through to the
+         video surface below. -->
+    <io.github.dipu69_star.vyron.SeekFxView
+        android:id="@+id/seek_fx"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 </FrameLayout>
