@@ -598,6 +598,9 @@ an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 /
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5). Note the 3.1 APK is
 ~43 MB (the bundled VLC engine); earlier versions were ~0.3 MB.
+From 3.1 the APK is distributed **only via Releases**: at ~43 MB it
+exceeds GitHub's 25 MB web-upload limit for files stored in the repo
+itself, so there is no longer a copy of `Vyron.apk` in the repo root.
 
 ## How to build
 
