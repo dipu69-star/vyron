@@ -227,6 +227,9 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Accent overlay (2.1): tints the seek-bar progress via
+        // ?attr/vyronAccent in the seek drawable. Before inflation.
+        getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_player);
 

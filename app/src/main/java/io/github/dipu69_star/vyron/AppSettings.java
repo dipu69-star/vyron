@@ -18,6 +18,22 @@ public final class AppSettings {
     private static final String KEY_AUTOPLAY = "autoplay_next";      // boolean
     private static final String KEY_RESUME_MODE = "resume_mode";     // "resume" | "start"
     private static final String KEY_MIGRATED = "migrated_positions"; // boolean
+    private static final String KEY_VIEW_GRID = "view_grid";         // boolean (2.1)
+    private static final String KEY_SORT_FIELD = "sort_field";       // int (2.1)
+    private static final String KEY_SORT_ASC = "sort_ascending";     // boolean (2.1)
+    private static final String KEY_ACCENT = "accent";               // purple|blue|cyan (2.1)
+
+    /** Sort fields for the library view options (2.1). */
+    public static final int SORT_NAME = 0;
+    public static final int SORT_DATE = 1;
+    public static final int SORT_SIZE = 2;
+    public static final int SORT_DURATION = 3;
+    public static final String[] SORT_LABELS = {"Name", "Date added", "Size", "Duration"};
+
+    /** Accent choices (Settings → Accent color, 2.1). */
+    public static final String ACCENT_PURPLE = "purple";
+    public static final String ACCENT_BLUE = "blue";
+    public static final String ACCENT_CYAN = "cyan";
 
     /** Speed choices offered in Settings (player itself supports 0.25x–4x). */
     public static final float[] SETTING_SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
@@ -76,5 +92,67 @@ public final class AppSettings {
 
     public static void setPositionsMigrated(Context c) {
         prefs(c).edit().putBoolean(KEY_MIGRATED, true).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Library view options (2.1): grid/list + sorting, shared by the
+    // Home "All Videos" view and the folder video lists.
+    // ------------------------------------------------------------------
+
+    public static boolean isGridView(Context c) {
+        return prefs(c).getBoolean(KEY_VIEW_GRID, false);
+    }
+
+    public static void setGridView(Context c, boolean grid) {
+        prefs(c).edit().putBoolean(KEY_VIEW_GRID, grid).apply();
+    }
+
+    public static int sortField(Context c) {
+        int f = prefs(c).getInt(KEY_SORT_FIELD, SORT_DATE);
+        return f >= SORT_NAME && f <= SORT_DURATION ? f : SORT_DATE;
+    }
+
+    public static void setSortField(Context c, int field) {
+        prefs(c).edit().putInt(KEY_SORT_FIELD, field).apply();
+    }
+
+    /** Default is descending (newest first for the default Date sort). */
+    public static boolean sortAscending(Context c) {
+        return prefs(c).getBoolean(KEY_SORT_ASC, false);
+    }
+
+    public static void setSortAscending(Context c, boolean asc) {
+        prefs(c).edit().putBoolean(KEY_SORT_ASC, asc).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Accent color (2.1)
+    // ------------------------------------------------------------------
+
+    public static String accent(Context c) {
+        String a = prefs(c).getString(KEY_ACCENT, ACCENT_CYAN);
+        if (ACCENT_PURPLE.equals(a) || ACCENT_BLUE.equals(a)) return a;
+        return ACCENT_CYAN;
+    }
+
+    public static void setAccent(Context c, String accent) {
+        prefs(c).edit().putString(KEY_ACCENT, accent).apply();
+    }
+
+    public static String accentLabel(Context c) {
+        switch (accent(c)) {
+            case ACCENT_PURPLE: return "Purple";
+            case ACCENT_BLUE: return "Blue";
+            default: return "Cyan";
+        }
+    }
+
+    /** Overlay style re-tinting ?attr/vyronAccent for the chosen accent. */
+    public static int accentStyleRes(Context c) {
+        switch (accent(c)) {
+            case ACCENT_PURPLE: return R.style.AccentPurple;
+            case ACCENT_BLUE: return R.style.AccentBlue;
+            default: return R.style.AccentCyan;
+        }
     }
 }
