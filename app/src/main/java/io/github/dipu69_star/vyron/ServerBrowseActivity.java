@@ -10,6 +10,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -27,6 +28,14 @@ import java.util.List;
  * browsed folder's videos become the player's queue), other files
  * shown greyed. Loading happens off the UI thread; failures surface
  * as a message with tap-to-retry instead of a silent empty list.
+ *
+ * Since 2.5 it also browses Jellyfin servers: the root lists the
+ * library views, a view opens as one flat, searchable list of its
+ * playable items (Series entries stay folders and drill into their
+ * episodes), and playback uses Jellyfin's direct stream URLs — no
+ * proxy, Jellyfin serves Range requests itself. Jellyfin "paths"
+ * in the back stack are pseudo-paths: "" (views), "view:&lt;id&gt;",
+ * "series:&lt;id&gt;"; playable entries carry the bare item id.
  */
 public class ServerBrowseActivity extends Activity {
 
@@ -37,8 +46,16 @@ public class ServerBrowseActivity extends Activity {
     private String rootPath;
     private String currentPath;
     private final ArrayDeque<String> backStack = new ArrayDeque<>();
+    private final ArrayDeque<String> labelStack = new ArrayDeque<>();
+    private String currentLabel = "";
     private final List<NetEntry> entries = new ArrayList<>();
+    /** Unfiltered rows (Jellyfin search); same content as entries
+     *  whenever no filter text is present. */
+    private final List<NetEntry> unfiltered = new ArrayList<>();
     private boolean loading;
+
+    private JellyfinClient jellyfin;
+    private EditText searchView;
 
     private TextView titleView;
     private TextView pathView;
@@ -64,7 +81,15 @@ public class ServerBrowseActivity extends Activity {
             finish();
             return;
         }
-        rootPath = ServerSource.normalizeBase(server.basePath);
+        boolean isJellyfin = VyronDb.SERVER_JELLYFIN.equals(server.type);
+        if (isJellyfin) {
+            jellyfin = ServerSource.jellyfin(server,
+                    AppSettings.deviceId(this));
+            rootPath = "";
+            currentLabel = "Libraries";
+        } else {
+            rootPath = ServerSource.normalizeBase(server.basePath);
+        }
         currentPath = rootPath;
 
         titleView = findViewById(R.id.browse_title);
@@ -73,7 +98,20 @@ public class ServerBrowseActivity extends Activity {
         listView = findViewById(R.id.browse_list);
         progress = findViewById(R.id.browse_progress);
         emptyView = findViewById(R.id.browse_empty);
+        searchView = findViewById(R.id.browse_search);
         titleView.setText(server.name);
+        if (isJellyfin) {
+            searchView.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(
+                        CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(
+                        CharSequence s, int a, int b, int c) {
+                    applyFilter();
+                }
+                @Override public void afterTextChanged(
+                        android.text.Editable s) { }
+            });
+        }
 
         TypedValue tv = new TypedValue();
         if (getTheme().resolveAttribute(R.attr.vyronDivider, tv, true)) {
@@ -87,8 +125,12 @@ public class ServerBrowseActivity extends Activity {
             NetEntry e = entries.get(position);
             if (e.directory) {
                 backStack.push(currentPath);
+                if (jellyfin != null) {
+                    labelStack.push(currentLabel);
+                    currentLabel = e.name;
+                }
                 load(e.path);
-            } else if (e.isVideoFile()) {
+            } else if (playable(e)) {
                 playFrom(e);
             } else {
                 Toast.makeText(this, "Not a playable video file",
@@ -97,12 +139,19 @@ public class ServerBrowseActivity extends Activity {
         });
         listView.setOnItemLongClickListener((parent, view, position, id) -> {
             NetEntry e = entries.get(position);
-            String meta = e.directory ? "Folder"
-                    : (e.size >= 0
-                            ? VideoItem.formatSize(e.size) : "Size unknown");
+            String meta;
+            if (jellyfin != null) {
+                meta = e.directory ? "Library / folder" : "Jellyfin video";
+            } else {
+                meta = e.directory ? "Folder"
+                        : (e.size >= 0
+                                ? VideoItem.formatSize(e.size)
+                                : "Size unknown");
+            }
             new AlertDialog.Builder(this)
                     .setTitle(e.name)
-                    .setMessage("Path: " + e.path + "\n" + meta)
+                    .setMessage((jellyfin != null ? "Item: " : "Path: ")
+                            + e.path + "\n" + meta)
                     .setPositiveButton("OK", null)
                     .show();
             return true;
@@ -135,15 +184,55 @@ public class ServerBrowseActivity extends Activity {
             finish();
             return;
         }
+        if (jellyfin != null && !labelStack.isEmpty()) {
+            currentLabel = labelStack.pop();
+        }
         load(backStack.pop());
+    }
+
+    /** Playable rows: extension-checked files on FTP/WebDAV; every
+     *  non-folder row on Jellyfin (the API only returns playable
+     *  item types). */
+    private boolean playable(NetEntry e) {
+        return jellyfin != null ? !e.directory : e.isVideoFile();
+    }
+
+    /** Reapplies the Jellyfin search filter to the displayed rows. */
+    private void applyFilter() {
+        if (jellyfin == null || searchView == null) return;
+        String q = searchView.getText().toString().trim()
+                .toLowerCase(java.util.Locale.US);
+        entries.clear();
+        if (q.isEmpty()) {
+            entries.addAll(unfiltered);
+        } else {
+            for (NetEntry e : unfiltered) {
+                if (e.name.toLowerCase(java.util.Locale.US).contains(q)) {
+                    entries.add(e);
+                }
+            }
+        }
+        adapter.notifyDataSetChanged();
+        boolean none = entries.isEmpty();
+        emptyView.setText(unfiltered.isEmpty()
+                ? "Nothing here." : "No matches for your search.");
+        emptyView.setVisibility(none ? View.VISIBLE : View.GONE);
+        listView.setVisibility(none ? View.GONE : View.VISIBLE);
     }
 
     // ------------------------------------------------------------------
 
     private void load(final String path) {
         currentPath = path;
-        pathView.setText(path);
+        pathView.setText(jellyfin != null ? currentLabel : path);
         backBtn.setText(backStack.isEmpty() ? "‹ Servers" : "‹ Up");
+        // The search box belongs to Jellyfin item lists (not the
+        // views root, not FTP/WebDAV folders).
+        if (searchView != null) {
+            boolean searchable = jellyfin != null && !path.isEmpty();
+            searchView.setVisibility(searchable ? View.VISIBLE : View.GONE);
+            if (!searchable) searchView.setText("");
+        }
         loading = true;
         progress.setVisibility(View.VISIBLE);
         emptyView.setVisibility(View.GONE);
@@ -164,6 +253,7 @@ public class ServerBrowseActivity extends Activity {
                 progress.setVisibility(View.GONE);
                 if (done == null) {
                     entries.clear();
+                    unfiltered.clear();
                     adapter.notifyDataSetChanged();
                     emptyView.setText("Could not open this folder."
                             + (failure != null ? "\n" + failure : "")
@@ -171,11 +261,14 @@ public class ServerBrowseActivity extends Activity {
                     emptyView.setVisibility(View.VISIBLE);
                     return;
                 }
+                unfiltered.clear();
+                unfiltered.addAll(done);
                 entries.clear();
                 entries.addAll(done);
                 adapter.notifyDataSetChanged();
                 if (entries.isEmpty()) {
-                    emptyView.setText("This folder is empty.");
+                    emptyView.setText(jellyfin != null
+                            ? "Nothing here." : "This folder is empty.");
                     emptyView.setVisibility(View.VISIBLE);
                 } else {
                     listView.setVisibility(View.VISIBLE);
@@ -187,7 +280,9 @@ public class ServerBrowseActivity extends Activity {
     /** One directory listing, on a background thread. */
     private List<NetEntry> fetch(String path) throws IOException {
         List<NetEntry> result;
-        if (VyronDb.SERVER_WEBDAV.equals(server.type)) {
+        if (jellyfin != null) {
+            result = fetchJellyfin(path);
+        } else if (VyronDb.SERVER_WEBDAV.equals(server.type)) {
             result = ServerSource.webDav(server).list(path);
         } else {
             FtpClient ftp = new FtpClient();
@@ -208,6 +303,46 @@ public class ServerBrowseActivity extends Activity {
     }
 
     /**
+     * One Jellyfin listing: the views root, or the flattened items
+     * of a view / series. Also persists a refreshed sign-in token
+     * when authentication renewed it.
+     */
+    private List<NetEntry> fetchJellyfin(String path) throws IOException {
+        List<JellyfinClient.Item> items;
+        if (path.isEmpty()) {
+            items = jellyfin.views();
+        } else if (path.startsWith("view:")) {
+            items = jellyfin.items(path.substring("view:".length()), true);
+        } else if (path.startsWith("series:")) {
+            items = jellyfin.items(path.substring("series:".length()), true);
+        } else {
+            items = jellyfin.items(path, true);
+        }
+        // Cache a renewed token so the next open skips re-auth.
+        String token = jellyfin.accessToken();
+        String userId = jellyfin.userId();
+        if (token != null && userId != null
+                && (!token.equals(server.token)
+                        || !userId.equals(server.remoteUserId))) {
+            server.token = token;
+            server.remoteUserId = userId;
+            db.saveServerToken(server.id, token, userId);
+        }
+        List<NetEntry> result = new ArrayList<>();
+        for (JellyfinClient.Item item : items) {
+            String entryPath;
+            if (item.folder) {
+                entryPath = path.isEmpty()
+                        ? "view:" + item.id : "series:" + item.id;
+            } else {
+                entryPath = item.id;
+            }
+            result.add(new NetEntry(item.title, entryPath, item.folder, -1));
+        }
+        return result;
+    }
+
+    /**
      * Plays a video file: the folder's video files become the queue,
      * each registered with the loopback proxy, and the player opens
      * on the tapped one.
@@ -220,11 +355,17 @@ public class ServerBrowseActivity extends Activity {
         int index = -1;
         try {
             for (NetEntry e : entries) {
-                if (!e.isVideoFile()) continue;
+                if (!playable(e)) continue;
                 if (e.path.equals(tapped.path)) index = keys.size();
-                keys.add(ServerSource.playKey(server, e.path));
-                uris.add(StreamProxy.get().register(
-                        ServerSource.upstream(server, e.path, e.name)));
+                if (jellyfin != null) {
+                    // Direct stream URL: Jellyfin serves Range itself.
+                    keys.add(ServerSource.jellyfinPlayKey(server, e.path));
+                    uris.add(jellyfin.streamUrl(e.path));
+                } else {
+                    keys.add(ServerSource.playKey(server, e.path));
+                    uris.add(StreamProxy.get().register(
+                            ServerSource.upstream(server, e.path, e.name)));
+                }
                 titles.add(e.name);
                 idList.add(-1L);
             }
@@ -268,7 +409,9 @@ public class ServerBrowseActivity extends Activity {
             TextView meta = convertView.findViewById(R.id.entry_meta);
             name.setText(e.directory ? e.name + " /" : e.name);
             if (e.directory) {
-                meta.setText("Folder");
+                meta.setText(jellyfin != null ? "Library / folder" : "Folder");
+            } else if (jellyfin != null) {
+                meta.setText("Jellyfin video");
             } else if (e.size >= 0) {
                 meta.setText(VideoItem.formatSize(e.size)
                         + (e.isVideoFile() ? "" : " — not a video"));
@@ -276,7 +419,7 @@ public class ServerBrowseActivity extends Activity {
                 meta.setText(e.isVideoFile() ? "Video" : "Not a video");
             }
             // Non-video files are greyed out; everything else is normal.
-            float alpha = e.directory || e.isVideoFile() ? 1f : 0.45f;
+            float alpha = e.directory || playable(e) ? 1f : 0.45f;
             name.setAlpha(alpha);
             meta.setAlpha(alpha);
             return convertView;
