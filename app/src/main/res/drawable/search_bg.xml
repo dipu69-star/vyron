@@ -2,5 +2,5 @@
 <!-- Rounded search field on the library screen. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <corners android:radius="10dp" />
-    <solid android:color="@color/bg_item" />
+    <solid android:color="?attr/vyronSurface" />
 </shape>
