@@ -13,24 +13,18 @@ nothing leaves the device.
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
 
-## 📥 কীভাবে ইনস্টল করবেন (How to install)
+## 📥 How to install
 
-1. নিচের **Releases** থেকে `Vyron.apk` ডাউনলোড করুন।
-2. ফাইলটি খুলুন — ইনস্টল শুরু হবে।
-3. **"App scan recommended" লেখা একটা বাক্স আসতে পারে — ভয় পাবেন না।**
-   VYRON Play Store-এ নেই বলে Google Play Protect এই বাক্সটা দেখায়;
-   Play Store-এর বাইরের **প্রতিটি** অ্যাপের বেলায়ই এটা আসে।
-   👉 **"Install without scanning"** লেখাটায় চাপ দিন, তারপর **Install** চাপুন — ব্যস!
-4. কোনো স্ক্যানের দরকার নেই, কোনো টাকা লাগবে না।
+1. Download `Vyron.apk` from **Releases** below.
+2. Open the file — the install will start.
+3. **An "App scan recommended" box may appear — don't worry.**
+   Google Play Protect shows this box because VYRON is not on the Play Store;
+   it appears for **every** app installed from outside the Play Store.
+   👉 Tap **"Install without scanning"**, then tap **Install** — that's it!
+4. No scan is needed, and the app is completely free.
 
-> VYRON সম্পূর্ণ **open source** — পুরো কোড এই পেজেই সবার জন্য খোলা আছে।
-> কোনো বিজ্ঞাপন নেই, কোনো অ্যাকাউন্ট লাগে না, আপনার ভিডিও ফোনের বাইরে কোথাও যায় না।
-
-**In English:** Download `Vyron.apk` from Releases below and open it. If Google
-Play Protect shows an "App scan recommended" box, that's normal for any app
-installed outside the Play Store — just tap **"Install without scanning"**,
-then **Install**. VYRON is fully open source (all code is right here), has no
-ads, needs no account, and never uploads your videos anywhere.
+> VYRON is fully **open source** — the complete code is right here on this page.
+> No ads, no account needed, and your videos never leave your device.
 
 ## What's in 2.0 (Phase 1)
 
