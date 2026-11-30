@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One card in Home's Continue Watching strip (3.4 vc21):
+     thumbnail with a resume progress line, title, time left. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="152dp"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="10dp"
+    android:orientation="vertical">
+
+    <FrameLayout
+        android:layout_width="152dp"
+        android:layout_height="86dp">
+
+        <ImageView
+            android:id="@+id/cont_thumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/thumb_bg"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <ProgressBar
+            android:id="@+id/cont_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:layout_gravity="bottom"
+            android:max="1000"
+            android:progressBackgroundTint="?attr/vyronProgressTrack"
+            android:progressTint="?attr/vyronAccent" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/cont_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="?attr/vyronTextPrimary"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/cont_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="1dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="?attr/vyronTextSecondary"
+        android:textSize="11sp" />
+</LinearLayout>

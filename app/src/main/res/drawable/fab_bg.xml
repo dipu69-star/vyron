@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rounded-square background for the Home resume FAB (3.4 vc21),
+     echoing the reference player's floating play button. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/vyronAccent" />
+    <corners android:radius="16dp" />
+</shape>

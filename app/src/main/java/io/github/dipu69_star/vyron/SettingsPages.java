@@ -334,12 +334,13 @@ public class SettingsPages {
     }
 
     private String tabsSummary() {
+        // vc21: no Folders toggle — folders are the Home tab now,
+        // so there is no separate tab left to hide.
         List<String> shown = new ArrayList<>();
-        if (AppSettings.showFoldersTab(activity)) shown.add("Folders");
         if (AppSettings.showPlaylistsTab(activity)) shown.add("Playlists");
         if (AppSettings.showNetworkTab(activity)) shown.add("Network");
         if (AppSettings.showMusicTab(activity)) shown.add("Music");
-        if (shown.size() == 4) return "All tabs shown";
+        if (shown.size() == 3) return "All tabs shown";
         if (shown.isEmpty()) return "Only Home and Settings";
         StringBuilder sb = new StringBuilder("Shown: ");
         for (int i = 0; i < shown.size(); i++) {
@@ -351,22 +352,20 @@ public class SettingsPages {
 
     private void showTabsDialog() {
         final boolean[] checked = {
-                AppSettings.showFoldersTab(activity),
                 AppSettings.showPlaylistsTab(activity),
                 AppSettings.showNetworkTab(activity),
                 AppSettings.showMusicTab(activity)};
         new AlertDialog.Builder(activity)
                 .setTitle("Home tabs")
                 .setMultiChoiceItems(
-                        new String[]{"Folders", "Playlists", "Network", "Music"},
+                        new String[]{"Playlists", "Network", "Music"},
                         checked,
                         (dialog, which, isChecked) ->
                                 checked[which] = isChecked)
                 .setPositiveButton("Done", (dialog, which) -> {
-                    AppSettings.setShowFoldersTab(activity, checked[0]);
-                    AppSettings.setShowPlaylistsTab(activity, checked[1]);
-                    AppSettings.setShowNetworkTab(activity, checked[2]);
-                    AppSettings.setShowMusicTab(activity, checked[3]);
+                    AppSettings.setShowPlaylistsTab(activity, checked[0]);
+                    AppSettings.setShowNetworkTab(activity, checked[1]);
+                    AppSettings.setShowMusicTab(activity, checked[2]);
                     host.onTabsVisibilityChanged();
                     refresh();
                 })

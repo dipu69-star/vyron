@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Folder row (2.6): soft glyph tile, name, parent path line, and
-     small rounded chips for the video count and total size. -->
+<!-- Home group card, list presentation (2.6, rebuilt 3.4 vc21):
+     soft glyph tile with an accent count badge on its corner,
+     bold name, full path line, and small rounded chips for the
+     item count and total size (plus a subtle Series tag for
+     series groups). Used for both folder and series groups. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,14 +19,35 @@
     android:paddingEnd="14dp"
     android:paddingBottom="13dp">
 
-    <ImageView
-        android:layout_width="46dp"
-        android:layout_height="46dp"
-        android:background="@drawable/settings_tile"
-        android:contentDescription="@null"
-        android:padding="10dp"
-        android:src="@drawable/ic_folder"
-        android:tint="?attr/vyronAccent" />
+    <FrameLayout
+        android:layout_width="52dp"
+        android:layout_height="52dp">
+
+        <ImageView
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_gravity="bottom|start"
+            android:background="@drawable/settings_tile"
+            android:contentDescription="@null"
+            android:padding="10dp"
+            android:src="@drawable/ic_folder"
+            android:tint="?attr/vyronAccent" />
+
+        <TextView
+            android:id="@+id/folder_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:background="@drawable/circle_badge"
+            android:minWidth="20dp"
+            android:minHeight="20dp"
+            android:gravity="center"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"
@@ -39,7 +63,8 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="?attr/vyronTextPrimary"
-            android:textSize="16sp" />
+            android:textSize="16sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/folder_meta"
@@ -81,6 +106,21 @@
                 android:paddingBottom="2dp"
                 android:textColor="?attr/vyronTextSecondary"
                 android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/folder_chip_series"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/glass_chip"
+                android:paddingStart="8dp"
+                android:paddingTop="2dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="2dp"
+                android:text="Series"
+                android:textColor="?attr/vyronAccent"
+                android:textSize="11sp"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 

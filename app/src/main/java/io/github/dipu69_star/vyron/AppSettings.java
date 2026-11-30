@@ -442,6 +442,11 @@ public final class AppSettings {
     // ------------------------------------------------------------------
     // Tab visibility (2.5): which optional tabs the bottom nav shows.
     // Home and Settings are always visible.
+    //
+    // vc21 note: the Folders tab no longer exists (its content is
+    // the Home tab now), so KEY_TAB_FOLDERS / showFoldersTab are
+    // kept only so old backups still import cleanly; nothing reads
+    // them to build the navigation any more.
     // ------------------------------------------------------------------
 
     private static final String KEY_TAB_FOLDERS = "tab_folders";
@@ -480,6 +485,24 @@ public final class AppSettings {
 
     public static void setShowMusicTab(Context c, boolean show) {
         prefs(c).edit().putBoolean(KEY_TAB_MUSIC, show).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Home group layout (3.4 vc21): Home is a list of library
+    // groups (folders + detected series). The app-bar layout icon
+    // flips the group cards between a list and a 2-column grid;
+    // the choice persists here. (Unrelated to KEY_VIEW_GRID, which
+    // still drives the video lists inside a group / folder detail.)
+    // ------------------------------------------------------------------
+
+    private static final String KEY_HOME_GROUPS_GRID = "home_groups_grid";
+
+    public static boolean homeGroupsGrid(Context c) {
+        return prefs(c).getBoolean(KEY_HOME_GROUPS_GRID, false);
+    }
+
+    public static void setHomeGroupsGrid(Context c, boolean grid) {
+        prefs(c).edit().putBoolean(KEY_HOME_GROUPS_GRID, grid).apply();
     }
 
     // ------------------------------------------------------------------

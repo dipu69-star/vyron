@@ -45,9 +45,11 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.GridView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -69,19 +71,25 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * VYRON 2.0 library: one activity, five bottom-nav tabs.
+ * VYRON library: one activity, bottom-nav tabs.
  *
- *   Home      — Continue Watching / Recently Added / Most Played /
- *               Favorites / All Videos sections, with search.
- *   Folders   — videos grouped by their containing folder.
- *   Playlists — built-in Favorites + user playlists in SQLite.
+ *   Home      — (vc21, REX-style) a browser of library GROUPS:
+ *               physical folders plus detected series (see
+ *               SeriesParser), with a slim Continue Watching strip
+ *               on top and a floating resume button. Tapping a
+ *               group opens the shared group-detail view. Search
+ *               and multi-select reuse the sectioned video list,
+ *               collapsed to a single All Videos section.
+ *   Playlists — built-in Favorites + user playlists in SQLite,
+ *               plus the Auto collections group (Recently added,
+ *               Large files, Duplicates, Shorts) whose entries the
+ *               old Folders/Home tabs used to carry.
  *   Network   — saved FTP/WebDAV servers (2.4, browsed in
  *               ServerBrowseActivity), plus play a direct http(s)
  *               URL, with stream history.
- *   Settings  — theme, default speed, seek duration, auto-play next,
- *               resume mode, clear history, backup export/import
- *               (2.4), about. Every row works and persists
- *               (AppSettings / VyronDb).
+ *   Music     — the device's audio library (3.1).
+ *   Settings  — category pages (3.4, SettingsPages). Every row
+ *               works and persists (AppSettings / VyronDb).
  *
  * A mini player bar above the bottom nav mirrors the background
  * PlaybackService (2.4) while it is active.
@@ -90,20 +98,25 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PERMISSION = 42;
 
+    // Tab indices (vc21): the Folders tab was removed — its
+    // content is the Home tab now — so the constants were
+    // renumbered to a dense 0..4 and the nav/tab arrays shrank to
+    // match. Every access goes through these constants (there are
+    // no persisted tab indices and no deep links into tabs), so
+    // nothing outside this file can observe the change.
     private static final int TAB_HOME = 0;
-    private static final int TAB_FOLDERS = 1;
-    private static final int TAB_PLAYLISTS = 2;
-    private static final int TAB_NETWORK = 3;
+    private static final int TAB_PLAYLISTS = 1;
+    private static final int TAB_NETWORK = 2;
+    private static final int TAB_MUSIC = 3;
     private static final int TAB_SETTINGS = 4;
-    private static final int TAB_MUSIC = 5;
 
     private static final long FAVORITES_ID = -1;
 
-    private static final String SEC_CONTINUE = "Continue Watching";
-    private static final String SEC_RECENT = "Recently Added";
-    private static final String SEC_MOST = "Most Played";
-    private static final String SEC_FAVORITES = "Favorites";
-    private static final String SEC_SHORTS = "Shorts";
+    // The one section the Home video list still renders (vc21):
+    // search results and multi-select, as a single All Videos
+    // section. The old Home sections (Continue Watching, Recently
+    // Added, Most Played, Favorites, Shorts) live on as the strip,
+    // the Playlists tab and the Auto collections.
     private static final String SEC_ALL = "All Videos";
 
     // File-operation consent / folder-picker request codes (2.1)
@@ -132,23 +145,30 @@ public class MainActivity extends Activity {
     private EditText searchBox;
     private View bottomNav;
     private LinearLayout permissionPanel;
-    private final TextView[] navLabels = new TextView[6];
-    private final View[] tabViews = new View[6];
+    private final TextView[] navLabels = new TextView[5];
+    private final View[] tabViews = new View[5];
     private int currentTab = TAB_HOME;
 
     /** Silent update check runs once per process, not on every recreate. */
     private static boolean updateCheckRan;
 
-    // Home
+    // Home (vc21): the group browser, the search/selection video
+    // list, the Continue Watching strip and the resume FAB.
     private ListView homeList;
     private TextView homeEmpty;
     private SectionAdapter homeAdapter;
-    private GridView homeGrid;
-    private GridAdapter homeGridAdapter;
+    private View homeBrowse;
+    private View continueWrap;
+    private LinearLayout continueStrip;
+    private ListView homeGroupsList;
+    private GridView homeGroupsGrid;
+    private GroupAdapter groupListAdapter;
+    private GroupAdapter groupGridAdapter;
+    private ImageButton resumeFab;
+    private ImageButton btnBarLayout;
 
-    // Library view options (2.1): one shared setting, two control rows
-    private View viewControls;
-    private TextView btnSort, btnOrder, btnView;
+    // Group-detail view options (2.1/3.4): the detail has its own
+    // sort setting; its list/grid toggle is the shared video one.
     private TextView btnSortF, btnOrderF, btnViewF;
 
     // Multi-select (2.1)
@@ -168,10 +188,7 @@ public class MainActivity extends Activity {
     private VideoItem copySource;
     private ProgressDialog copyDialog;
 
-    // Folders
-    private ListView folderList;
-    private FolderAdapter folderAdapter;
-    private View folderBrowse;
+    // Group detail (folders / series / collections share the view)
     private View folderDetail;
     private TextView folderNameView;
     private ListView folderVideosList;
@@ -182,6 +199,8 @@ public class MainActivity extends Activity {
     /** Open smart collection (3.1): "recent" / "large", or null when
      *  a real folder (or nothing) is open in the detail view. */
     private String openCollection = null;
+    /** Open series group key ("series:<title>", vc21), or null. */
+    private String openSeriesKey = null;
 
     // SMB shares (3.1)
     private ListView smbList;
@@ -245,9 +264,9 @@ public class MainActivity extends Activity {
     private Drawable navPill;
 
     private static final int[] NAV_ICONS = {
-            R.drawable.ic_nav_home, R.drawable.ic_folder,
-            R.drawable.ic_nav_playlists, R.drawable.ic_nav_network,
-            R.drawable.ic_nav_settings, R.drawable.ic_audio_track};
+            R.drawable.ic_nav_home, R.drawable.ic_nav_playlists,
+            R.drawable.ic_nav_network, R.drawable.ic_audio_track,
+            R.drawable.ic_nav_settings};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -275,14 +294,12 @@ public class MainActivity extends Activity {
         permissionPanel = findViewById(R.id.permission_panel);
 
         tabViews[TAB_HOME] = findViewById(R.id.tab_home);
-        tabViews[TAB_FOLDERS] = findViewById(R.id.tab_folders);
         tabViews[TAB_PLAYLISTS] = findViewById(R.id.tab_playlists);
         tabViews[TAB_NETWORK] = findViewById(R.id.tab_network);
         tabViews[TAB_SETTINGS] = findViewById(R.id.tab_settings);
         tabViews[TAB_MUSIC] = findViewById(R.id.tab_music);
 
         navLabels[TAB_HOME] = findViewById(R.id.nav_home);
-        navLabels[TAB_FOLDERS] = findViewById(R.id.nav_folders);
         navLabels[TAB_PLAYLISTS] = findViewById(R.id.nav_playlists);
         navLabels[TAB_NETWORK] = findViewById(R.id.nav_network);
         navLabels[TAB_SETTINGS] = findViewById(R.id.nav_settings);
@@ -295,15 +312,20 @@ public class MainActivity extends Activity {
         }
 
         // App bar round actions (2.6): search toggles the library
-        // search field; the gear jumps straight to Settings.
+        // search field; the gear jumps straight to Settings. The
+        // layout icon (vc21) flips Home's group cards between list
+        // and grid; it lives on Home only (see updateHomeChrome).
         findViewById(R.id.btn_bar_settings).setOnClickListener(
                 v -> showTab(TAB_SETTINGS));
         findViewById(R.id.btn_bar_search).setOnClickListener(v -> {
             searchShown = !searchShown;
-            if (currentTab == TAB_HOME) {
-                searchBox.setVisibility(searchShown
-                        ? View.VISIBLE : View.GONE);
-            }
+            updateHomeChrome();
+        });
+        btnBarLayout = findViewById(R.id.btn_bar_layout);
+        btnBarLayout.setOnClickListener(v -> {
+            AppSettings.setHomeGroupsGrid(this,
+                    !AppSettings.homeGroupsGrid(this));
+            applyHomeLayoutMode();
         });
 
         // Season effects overlay (2.6): mode from settings; the
@@ -539,12 +561,9 @@ public class MainActivity extends Activity {
                         null, icon, null, null);
             }
         }
-        // Search and the view options belong to Home only.
-        searchBox.setVisibility(tab == TAB_HOME && searchShown
-                ? View.VISIBLE : View.GONE);
-        if (viewControls != null) {
-            viewControls.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
-        }
+        // The search field and the layout toggle belong to Home
+        // only (and not to the group detail inside it).
+        updateHomeChrome();
         if (tab == TAB_PLAYLISTS) refreshPlaylistList();
         if (tab == TAB_NETWORK) {
             refreshUrlHistory();
@@ -573,18 +592,56 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Tab visibility (2.5): Folders / Playlists / Network can be
+    // Tab visibility (2.5): Playlists / Network / Music can be
     // hidden from the bottom nav; Home and Settings always stay.
+    // (The Folders toggle left with the Folders tab in vc21; its
+    // pref survives in AppSettings for backup compatibility.)
     // ------------------------------------------------------------------
 
     private boolean tabVisible(int tab) {
         switch (tab) {
-            case TAB_FOLDERS: return AppSettings.showFoldersTab(this);
             case TAB_PLAYLISTS: return AppSettings.showPlaylistsTab(this);
             case TAB_NETWORK: return AppSettings.showNetworkTab(this);
             case TAB_MUSIC: return AppSettings.showMusicTab(this);
             default: return true;
         }
+    }
+
+    /**
+     * App-bar chrome that belongs to the Home browse view: the
+     * search field (when toggled on) and the group layout toggle.
+     * Both leave while another tab is showing or while a group
+     * detail is open inside Home.
+     */
+    private void updateHomeChrome() {
+        if (searchBox == null) return;
+        boolean detailOpen = folderDetail != null
+                && folderDetail.getVisibility() == View.VISIBLE;
+        boolean onHome = currentTab == TAB_HOME;
+        searchBox.setVisibility(onHome && searchShown && !detailOpen
+                ? View.VISIBLE : View.GONE);
+        if (btnBarLayout != null) {
+            btnBarLayout.setVisibility(onHome && !detailOpen
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** Applies the persisted Home group layout (list / grid). */
+    private void applyHomeLayoutMode() {
+        if (homeGroupsList == null) return;
+        boolean grid = AppSettings.homeGroupsGrid(this);
+        homeGroupsList.setVisibility(grid ? View.GONE : View.VISIBLE);
+        homeGroupsGrid.setVisibility(grid ? View.VISIBLE : View.GONE);
+        updateLayoutButton();
+    }
+
+    private void updateLayoutButton() {
+        if (btnBarLayout == null) return;
+        boolean grid = AppSettings.homeGroupsGrid(this);
+        btnBarLayout.setImageResource(grid
+                ? R.drawable.ic_view_list : R.drawable.ic_view_grid);
+        btnBarLayout.setContentDescription(grid
+                ? "Show groups as a list" : "Show groups as a grid");
     }
 
     /** Applies the persisted tab-visibility choices to the bottom
@@ -665,14 +722,20 @@ public class MainActivity extends Activity {
                 libraryLoaded = true;
                 migrateLegacyPositions();
                 refreshStates();
-                rebuildHome();
-                rebuildFolders();
+                rebuildFolders(); // folder map + Home groups first…
+                rebuildHome();    // …so Home renders the fresh groups
                 refreshPlaylistList();
                 // After a file operation the open detail views must show
                 // the fresh library, not the pre-change one.
                 if (folderDetail.getVisibility() == View.VISIBLE) {
                     if (openCollection != null) {
                         applyFolderVideos(); // collections recompute live
+                    } else if (openSeriesKey != null) {
+                        if (groupsByKey.containsKey(openSeriesKey)) {
+                            applyFolderVideos();
+                        } else {
+                            closeFolderDetail();
+                        }
                     } else if (openFolderPath != null) {
                         if (folderMap.containsKey(openFolderPath)) {
                             applyFolderVideos();
@@ -779,9 +842,38 @@ public class MainActivity extends Activity {
         homeList.setAdapter(homeAdapter);
         styleList(homeList);
 
-        homeGrid = findViewById(R.id.home_grid);
-        homeGridAdapter = new GridAdapter(this);
-        homeGrid.setAdapter(homeGridAdapter);
+        // Group browser (vc21): the same groups in a list and in a
+        // 2-column grid; the app-bar layout icon switches between
+        // them (AppSettings.homeGroupsGrid).
+        homeBrowse = findViewById(R.id.home_browse);
+        continueWrap = findViewById(R.id.continue_wrap);
+        continueStrip = findViewById(R.id.continue_strip);
+        homeGroupsList = findViewById(R.id.home_groups_list);
+        groupListAdapter = new GroupAdapter(false);
+        homeGroupsList.setAdapter(groupListAdapter);
+        styleList(homeGroupsList);
+        homeGroupsGrid = findViewById(R.id.home_groups_grid);
+        groupGridAdapter = new GroupAdapter(true);
+        homeGroupsGrid.setAdapter(groupGridAdapter);
+
+        AdapterView.OnItemClickListener groupClick =
+                (parent, view, position, id) ->
+                        openGroup(homeGroups.get(position));
+        homeGroupsList.setOnItemClickListener(groupClick);
+        homeGroupsGrid.setOnItemClickListener(groupClick);
+        applyHomeLayoutMode();
+
+        // Resume FAB (vc21): replays the most recently played
+        // video; the player restores its saved position itself.
+        resumeFab = findViewById(R.id.btn_resume_fab);
+        resumeFab.setOnClickListener(v -> {
+            VideoItem last = lastPlayedVideo();
+            if (last != null) {
+                List<VideoItem> one = new ArrayList<>();
+                one.add(last);
+                playQueue(one, 0);
+            }
+        });
 
         searchBox.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -799,42 +891,17 @@ public class MainActivity extends Activity {
                 toggleSelected(v);
                 return;
             }
-            String section = homeAdapter.sectionAt(position);
-            List<VideoItem> queue = homeAdapter.sectionVideos(section);
-            if (SEC_SHORTS.equals(section)) {
-                playShorts(queue, queue.indexOf(v));
-            } else {
-                playQueue(queue, queue.indexOf(v));
-            }
+            List<VideoItem> queue =
+                    homeAdapter.sectionVideos(SEC_ALL);
+            playQueue(queue, queue.indexOf(v));
         });
         homeList.setOnItemLongClickListener((parent, view, position, id) -> {
             VideoItem v = homeAdapter.videoAt(position);
             if (v == null) return false;
             if (selecting) return true;
-            String section = homeAdapter.sectionAt(position);
-            if (SEC_ALL.equals(section)) {
-                // All Videos rows: long-press starts multi-select (2.1).
-                enterSelection(v);
-            } else {
-                List<VideoItem> queue = homeAdapter.sectionVideos(section);
-                showVideoMenu(v, queue, null, null);
-            }
-            return true;
-        });
-
-        homeGrid.setOnItemClickListener((parent, view, position, id) -> {
-            VideoItem v = homeGridAdapter.getItem(position);
-            if (selecting) {
-                toggleSelected(v);
-                return;
-            }
-            List<VideoItem> queue = homeGridAdapter.videos();
-            playQueue(queue, queue.indexOf(v));
-        });
-        homeGrid.setOnItemLongClickListener((parent, view, position, id) -> {
-            if (!selecting) {
-                enterSelection(homeGridAdapter.getItem(position));
-            }
+            // Search/selection rows are all All Videos: long-press
+            // starts multi-select (2.1).
+            enterSelection(v);
             return true;
         });
     }
@@ -896,101 +963,120 @@ public class MainActivity extends Activity {
 
     private void rebuildHome() {
         if (!libraryLoaded) return;
-        // The grid always shows All Videos (search-filtered, sorted).
+        // Search and multi-select reuse the sectioned video list,
+        // collapsed to a single All Videos section (search still
+        // covers every video in the library).
         List<VideoItem> allSorted = sortedCopy(searchFiltered());
-        homeGridAdapter.setVideos(allSorted);
-        homeGridAdapter.setStates(states);
-        homeGridAdapter.setSelection(selecting, selectedKeys);
-        updateHomeViewVisibility();
-
         List<String> headers = new ArrayList<>();
+        headers.add(SEC_ALL);
         Map<String, List<VideoItem>> byHeader = new LinkedHashMap<>();
-
-        if (selecting || !searchQuery.isEmpty()) {
-            // Selection mode (and search) collapse Home to All Videos.
-            headers.add(SEC_ALL);
-            byHeader.put(SEC_ALL, allSorted);
-            homeEmpty.setText("No videos match your search.");
-            homeEmpty.setVisibility(allSorted.isEmpty() ? View.VISIBLE : View.GONE);
-        } else {
-            // Continue Watching: started (>5%) but not finished, newest first.
-            List<VideoItem> cont = new ArrayList<>();
-            for (VideoItem v : allVideos) {
-                VyronDb.State st = states.get(v.key());
-                if (st == null || st.completed) continue;
-                long dur = st.duration > 0 ? st.duration : v.durationMs;
-                if (dur > 0 && st.position > dur / 20 && st.position < dur - 5000) {
-                    cont.add(v);
-                }
-            }
-            cont.sort((a, b) -> Long.compare(
-                    states.get(b.key()).lastPlayed, states.get(a.key()).lastPlayed));
-
-            // Recently Added: library order is DATE_ADDED DESC already.
-            List<VideoItem> recent = new ArrayList<>(
-                    allVideos.subList(0, Math.min(10, allVideos.size())));
-
-            // Most Played.
-            List<VideoItem> most = new ArrayList<>();
-            for (VideoItem v : allVideos) {
-                VyronDb.State st = states.get(v.key());
-                if (st != null && st.playCount > 0) most.add(v);
-            }
-            most.sort((a, b) -> {
-                VyronDb.State sa = states.get(a.key());
-                VyronDb.State sb = states.get(b.key());
-                int byCount = Long.compare(sb.playCount, sa.playCount);
-                return byCount != 0 ? byCount
-                        : Long.compare(sb.lastPlayed, sa.lastPlayed);
-            });
-            if (most.size() > 10) most = new ArrayList<>(most.subList(0, 10));
-
-            // Favorites.
-            List<VideoItem> favs = new ArrayList<>();
-            for (VideoItem v : allVideos) {
-                VyronDb.State st = states.get(v.key());
-                if (st != null && st.favorite) favs.add(v);
-            }
-
-            // Shorts (2.1): vertical videos only. The section is skipped
-            // entirely when the library has none (SectionAdapter drops
-            // empty sections), so no placeholder ever appears.
-            List<VideoItem> shorts = new ArrayList<>();
-            for (VideoItem v : allVideos) {
-                if (v.isVertical()) shorts.add(v);
-            }
-
-            // Watch history off (3.4): the two history-derived
-            // sections leave Home. (SectionAdapter also drops empty
-            // sections, so adding them conditionally is enough.)
-            if (AppSettings.watchHistory(this)) {
-                headers.add(SEC_CONTINUE);
-                byHeader.put(SEC_CONTINUE, cont);
-                headers.add(SEC_MOST);
-                byHeader.put(SEC_MOST, most);
-            }
-            headers.add(SEC_RECENT);
-            byHeader.put(SEC_RECENT, recent);
-            headers.add(SEC_FAVORITES);
-            byHeader.put(SEC_FAVORITES, favs);
-            headers.add(SEC_SHORTS);
-            byHeader.put(SEC_SHORTS, shorts);
-            headers.add(SEC_ALL);
-            byHeader.put(SEC_ALL, sortedCopy(allVideos));
-
-            homeEmpty.setText(R.string.no_videos);
-            homeEmpty.setVisibility(allVideos.isEmpty() ? View.VISIBLE : View.GONE);
-        }
+        byHeader.put(SEC_ALL, allSorted);
         homeAdapter.setSections(headers, byHeader);
         homeAdapter.setStates(states);
         homeAdapter.setSelection(selecting, selectedKeys);
+
+        rebuildContinueStrip(computeContinueWatching());
+        if (groupListAdapter != null) groupListAdapter.notifyDataSetChanged();
+        if (groupGridAdapter != null) groupGridAdapter.notifyDataSetChanged();
+        updateHomeModeVisibility();
     }
 
-    /** Home shows either the sectioned list or the All Videos grid. */
-    private void updateHomeViewVisibility() {
-        boolean grid = AppSettings.isGridView(this);
-        homeList.setVisibility(grid ? View.GONE : View.VISIBLE);
-        homeGrid.setVisibility(grid ? View.VISIBLE : View.GONE);
+    /**
+     * Which Home surface is on screen: the group browser, the
+     * search/selection video list, or neither (a group detail is
+     * open). Also drives the resume FAB and the empty-state text.
+     */
+    private void updateHomeModeVisibility() {
+        if (homeBrowse == null) return; // setupHome has not run yet
+        boolean detailOpen = folderDetail != null
+                && folderDetail.getVisibility() == View.VISIBLE;
+        boolean searching = selecting || !searchQuery.isEmpty();
+        homeList.setVisibility(!detailOpen && searching
+                ? View.VISIBLE : View.GONE);
+        homeBrowse.setVisibility(!detailOpen && !searching
+                ? View.VISIBLE : View.GONE);
+
+        boolean fabShow = !detailOpen && !searching
+                && AppSettings.watchHistory(this)
+                && lastPlayedVideo() != null;
+        resumeFab.setVisibility(fabShow ? View.VISIBLE : View.GONE);
+
+        if (detailOpen) {
+            homeEmpty.setVisibility(View.GONE);
+        } else if (searching) {
+            homeEmpty.setText("No videos match your search.");
+            homeEmpty.setVisibility(searchFiltered().isEmpty()
+                    ? View.VISIBLE : View.GONE);
+        } else {
+            homeEmpty.setText(R.string.no_videos);
+            homeEmpty.setVisibility(homeGroups.isEmpty()
+                    ? View.VISIBLE : View.GONE);
+        }
+        updateHomeChrome();
+    }
+
+    /** In-progress videos, most recently played first (the old
+     *  Home section's rule, unchanged). Empty when Watch history
+     *  is off in Settings → Media library. */
+    private List<VideoItem> computeContinueWatching() {
+        List<VideoItem> cont = new ArrayList<>();
+        if (!AppSettings.watchHistory(this)) return cont;
+        for (VideoItem v : allVideos) {
+            VyronDb.State st = states.get(v.key());
+            if (st == null || st.completed) continue;
+            long dur = st.duration > 0 ? st.duration : v.durationMs;
+            if (dur > 0 && st.position > dur / 20 && st.position < dur - 5000) {
+                cont.add(v);
+            }
+        }
+        cont.sort((a, b) -> Long.compare(
+                states.get(b.key()).lastPlayed, states.get(a.key()).lastPlayed));
+        return cont;
+    }
+
+    /** Rebuilds the slim Continue Watching strip (browse mode). */
+    private void rebuildContinueStrip(final List<VideoItem> cont) {
+        if (continueStrip == null) return;
+        continueStrip.removeAllViews();
+        continueWrap.setVisibility(cont.isEmpty()
+                ? View.GONE : View.VISIBLE);
+        for (int i = 0; i < cont.size(); i++) {
+            final VideoItem v = cont.get(i);
+            final int index = i;
+            View card = getLayoutInflater().inflate(
+                    R.layout.item_continue, continueStrip, false);
+            ImageView thumb = card.findViewById(R.id.cont_thumb);
+            TextView title = card.findViewById(R.id.cont_title);
+            TextView meta = card.findViewById(R.id.cont_meta);
+            ProgressBar progress = card.findViewById(R.id.cont_progress);
+            Thumbs.bind(thumb, v);
+            title.setText(v.title);
+            VyronDb.State st = states.get(v.key());
+            long dur = st != null && st.duration > 0
+                    ? st.duration : v.durationMs;
+            long pos = st != null ? st.position : 0;
+            if (dur > 0) {
+                progress.setProgress((int) (pos * 1000 / dur));
+                meta.setText(VideoItem.formatDuration(
+                        Math.max(0, dur - pos)) + " left");
+            } else {
+                progress.setProgress(0);
+                meta.setText("");
+            }
+            card.setOnClickListener(x -> playQueue(cont, index));
+            card.setOnLongClickListener(x -> {
+                showVideoMenu(v, cont, null, null);
+                return true;
+            });
+            continueStrip.addView(card);
+        }
+    }
+
+    /** The video behind the LAST PLAYED badge (greatest lastPlayed
+     *  timestamp), or null when nothing has been played yet. */
+    private VideoItem lastPlayedVideo() {
+        String key = GridAdapter.lastPlayedKeyOf(states);
+        return key != null ? byKey.get(key) : null;
     }
 
     /** Launches the Shorts player with the given queue. */
@@ -1018,56 +1104,42 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Library view options (2.1): sort / direction / grid-list controls.
-    // Home and the folder view have separate sort settings (3.4):
-    // Home keeps its persisted choice (Date descending by default),
-    // while the folder view defaults to Name ascending so series
-    // folders open in episode order. The grid/list toggle stays
-    // shared — it is one view mode, not an ordering.
+    // Group-detail view options (2.1): sort / direction / grid-list
+    // controls. The detail has its own sort setting (3.4): Name
+    // ascending by default, so a series group opens lined up
+    // episode by episode. (The old Home row of these controls left
+    // with the flat Home in vc21; Home's search results keep the
+    // persisted Home sort, and Home's group cards have the app-bar
+    // layout toggle instead.)
     // ------------------------------------------------------------------
 
     private void setupViewControls() {
-        viewControls = findViewById(R.id.view_controls);
-        btnSort = findViewById(R.id.btn_sort);
-        btnOrder = findViewById(R.id.btn_order);
-        btnView = findViewById(R.id.btn_view);
         btnSortF = findViewById(R.id.btn_sort_f);
         btnOrderF = findViewById(R.id.btn_order_f);
         btnViewF = findViewById(R.id.btn_view_f);
 
-        btnSort.setOnClickListener(v -> showSortDialog(false));
         btnSortF.setOnClickListener(v -> showSortDialog(true));
-        btnOrder.setOnClickListener(v -> {
-            AppSettings.setSortAscending(this, !AppSettings.sortAscending(this));
-            refreshLibraryViews();
-        });
         btnOrderF.setOnClickListener(v -> {
             AppSettings.setFolderSortAscending(this,
                     !AppSettings.folderSortAscending(this));
             refreshLibraryViews();
         });
-        View.OnClickListener viewClick = v -> {
+        btnViewF.setOnClickListener(v -> {
             if (selecting) exitSelection();
             AppSettings.setGridView(this, !AppSettings.isGridView(this));
             refreshLibraryViews();
-        };
-        btnView.setOnClickListener(viewClick);
-        btnViewF.setOnClickListener(viewClick);
+        });
         updateViewControlLabels();
     }
 
     private void updateViewControlLabels() {
-        if (btnSort == null) return;
-        btnSort.setText("Sort: "
-                + AppSettings.SORT_LABELS[AppSettings.sortField(this)]);
-        btnOrder.setText(AppSettings.sortAscending(this) ? "↑ Asc" : "↓ Desc");
+        if (btnSortF == null) return;
         btnSortF.setText("Sort: "
                 + AppSettings.SORT_LABELS[AppSettings.folderSortField(this)]);
         btnOrderF.setText(AppSettings.folderSortAscending(this)
                 ? "↑ Asc" : "↓ Desc");
-        String viewText = AppSettings.isGridView(this) ? "List view" : "Grid view";
-        btnView.setText(viewText);
-        btnViewF.setText(viewText);
+        btnViewF.setText(AppSettings.isGridView(this)
+                ? "List view" : "Grid view");
     }
 
     private void showSortDialog(boolean folder) {
@@ -1166,7 +1238,6 @@ public class MainActivity extends Activity {
             selectedKeys.add(key);
         }
         homeAdapter.setSelection(true, selectedKeys);
-        homeGridAdapter.setSelection(true, selectedKeys);
         pushSelectionToFolderAdapters();
         updateSelectionBar();
     }
@@ -1189,7 +1260,6 @@ public class MainActivity extends Activity {
                 && folderDetail.getVisibility() == View.VISIBLE) {
             return folderVideosAdapter.videos();
         }
-        if (AppSettings.isGridView(this)) return homeGridAdapter.videos();
         return searchFiltered();
     }
 
@@ -1198,7 +1268,6 @@ public class MainActivity extends Activity {
             selectedKeys.add(v.key());
         }
         homeAdapter.setSelection(true, selectedKeys);
-        homeGridAdapter.setSelection(true, selectedKeys);
         pushSelectionToFolderAdapters();
         updateSelectionBar();
     }
@@ -1669,19 +1738,26 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // FOLDERS tab
+    // Library groups (was the FOLDERS tab; vc21: the groups are
+    // Home's content, and the detail view lives inside Home too)
     // ------------------------------------------------------------------
 
     private final Map<String, List<VideoItem>> folderMap = new LinkedHashMap<>();
-    private final List<String> folderPaths = new ArrayList<>();
+    private final List<HomeGroup> homeGroups = new ArrayList<>();
+    private final Map<String, HomeGroup> groupsByKey = new HashMap<>();
+
+    /** One Home card: a detected series or a physical folder. */
+    private static class HomeGroup {
+        String key;          // "series:<title key>" or "folder:<path>"
+        String name;         // series title or folder name
+        String pathLine;     // physical folder path shown on the card
+        String folderPath;   // folder groups only
+        boolean series;
+        List<VideoItem> videos = new ArrayList<>();
+        long totalSize;
+    }
 
     private void setupFolders() {
-        folderBrowse = findViewById(R.id.folder_browse);
-        folderList = findViewById(R.id.folder_list);
-        folderAdapter = new FolderAdapter();
-        folderList.setAdapter(folderAdapter);
-        styleList(folderList);
-
         folderDetail = findViewById(R.id.folder_detail);
         folderNameView = findViewById(R.id.folder_name);
         folderVideosList = findViewById(R.id.folder_videos);
@@ -1693,17 +1769,30 @@ public class MainActivity extends Activity {
         folderGridAdapter = new GridAdapter(this);
         folderGrid.setAdapter(folderGridAdapter);
 
-        folderList.setOnItemClickListener((parent, view, position, id) ->
-                openFolder(folderPaths.get(position)));
         findViewById(R.id.folder_back).setOnClickListener(v -> closeFolderDetail());
 
-        // Smart collections (3.1) feed the same detail view.
+        // Auto collections (3.1; moved to the Playlists tab in
+        // vc21) feed the same detail view on Home.
         findViewById(R.id.collection_recent).setOnClickListener(
                 v -> openCollection("recent"));
         findViewById(R.id.collection_large).setOnClickListener(
                 v -> openCollection("large"));
         findViewById(R.id.collection_dup).setOnClickListener(v ->
                 startActivity(new Intent(this, DuplicatesActivity.class)));
+        // The Shorts feed's entry point (vc21): it used to be a
+        // Home section; the feed itself is unchanged.
+        findViewById(R.id.collection_shorts).setOnClickListener(v -> {
+            List<VideoItem> shorts = new ArrayList<>();
+            for (VideoItem item : allVideos) {
+                if (item.isVertical()) shorts.add(item);
+            }
+            if (shorts.isEmpty()) {
+                Toast.makeText(this, "No vertical videos found",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                playShorts(shorts, 0);
+            }
+        });
 
         // Folder detail shares Home's multi-select (3.1 audit fix):
         // long-press enters selection, taps toggle while selecting.
@@ -1750,18 +1839,84 @@ public class MainActivity extends Activity {
             }
             list.add(v);
         }
-        folderPaths.clear();
-        folderPaths.addAll(folderMap.keySet());
-        // Natural order (3.4): "Season 2" before "Season 10".
-        // Same-named folders in different parents tie-break by
-        // their full path so the order is deterministic.
-        folderPaths.sort((a, b) -> {
-            int c = NaturalSort.compare(
-                    folderDisplayName(a), folderDisplayName(b));
-            return c != 0 ? c : NaturalSort.compare(a, b);
-        });
-        folderAdapter.notifyDataSetChanged();
+        rebuildGroups();
         refreshCollectionCounts();
+    }
+
+    /**
+     * Builds Home's group cards (vc21). Series detection runs over
+     * the whole library first (SeriesParser): titles shared by two
+     * or more files become ONE series card spanning folders and
+     * seasons, and those files are claimed by it. Every unclaimed
+     * video stays in its physical folder's card; a folder whose
+     * videos are all claimed shows no card. Cards are ordered by
+     * display name in natural order ("Season 2" before "Season
+     * 10"), key tie-break for determinism. Folder exclusions were
+     * already applied in queryVideos, so excluded files never
+     * reach grouping.
+     */
+    private void rebuildGroups() {
+        homeGroups.clear();
+        groupsByKey.clear();
+
+        Map<String, List<VideoItem>> bySeries = new LinkedHashMap<>();
+        Map<String, String> seriesTitles = new HashMap<>();
+        Map<String, String> seriesFolders = new HashMap<>();
+        for (VideoItem v : allVideos) {
+            SeriesParser.Ep ep = SeriesParser.parse(v.title);
+            if (ep == null) continue;
+            String key = SeriesParser.keyOf(ep.title);
+            List<VideoItem> list = bySeries.get(key);
+            if (list == null) {
+                list = new ArrayList<>();
+                bySeries.put(key, list);
+                seriesTitles.put(key, ep.title);
+                seriesFolders.put(key, v.folderPath());
+            }
+            list.add(v);
+        }
+        Set<String> claimed = new HashSet<>();
+        for (Map.Entry<String, List<VideoItem>> e : bySeries.entrySet()) {
+            if (e.getValue().size() < 2) continue; // lone episode: no card
+            HomeGroup g = new HomeGroup();
+            g.key = "series:" + e.getKey();
+            g.series = true;
+            g.name = seriesTitles.get(e.getKey());
+            g.pathLine = seriesFolders.get(e.getKey());
+            g.videos = e.getValue();
+            homeGroups.add(g);
+            groupsByKey.put(g.key, g);
+            for (VideoItem v : e.getValue()) claimed.add(v.key());
+        }
+
+        for (Map.Entry<String, List<VideoItem>> e : folderMap.entrySet()) {
+            List<VideoItem> rest = new ArrayList<>();
+            for (VideoItem v : e.getValue()) {
+                if (!claimed.contains(v.key())) rest.add(v);
+            }
+            if (rest.isEmpty()) continue;
+            HomeGroup g = new HomeGroup();
+            g.key = "folder:" + e.getKey();
+            g.series = false;
+            g.name = folderDisplayName(e.getKey());
+            g.pathLine = e.getKey();
+            g.folderPath = e.getKey();
+            g.videos = rest;
+            homeGroups.add(g);
+            groupsByKey.put(g.key, g);
+        }
+
+        homeGroups.sort((a, b) -> {
+            int c = NaturalSort.compare(a.name, b.name);
+            return c != 0 ? c : a.key.compareTo(b.key);
+        });
+        for (HomeGroup g : homeGroups) {
+            long total = 0;
+            for (VideoItem v : g.videos) total += v.sizeBytes;
+            g.totalSize = total;
+        }
+        if (groupListAdapter != null) groupListAdapter.notifyDataSetChanged();
+        if (groupGridAdapter != null) groupGridAdapter.notifyDataSetChanged();
     }
 
     private static String folderDisplayName(String folderPath) {
@@ -1770,26 +1925,59 @@ public class MainActivity extends Activity {
         return slash >= 0 ? folderPath.substring(slash + 1) : folderPath;
     }
 
+    /** Tapping a Home group card opens its detail (vc21). */
+    private void openGroup(HomeGroup g) {
+        if (g.series) {
+            openSeries(g);
+        } else {
+            openFolder(g.folderPath);
+        }
+    }
+
     private void openFolder(String folderPath) {
         openFolderPath = folderPath;
         openCollection = null;
+        openSeriesKey = null;
         folderNameView.setText(folderDisplayName(folderPath));
         applyFolderVideos();
         updateFolderViewVisibility();
-        folderBrowse.setVisibility(View.GONE);
-        folderDetail.setVisibility(View.VISIBLE);
+        showGroupDetail();
     }
 
-    /** Opens a smart collection in the same detail view (3.1). */
+    /** Opens a series group in the detail view (vc21): exactly the
+     *  group's videos, in the detail's sort order (natural name
+     *  ascending by default, so episodes line up E01, E02, … and
+     *  season 1 before season 2). */
+    private void openSeries(HomeGroup g) {
+        openSeriesKey = g.key;
+        openFolderPath = null;
+        openCollection = null;
+        folderNameView.setText(g.name);
+        applyFolderVideos();
+        updateFolderViewVisibility();
+        showGroupDetail();
+    }
+
+    /** Opens a smart collection in the same detail view (3.1).
+     *  The entries live on the Playlists tab since vc21, so this
+     *  first brings Home forward. */
     private void openCollection(String kind) {
         openCollection = kind;
         openFolderPath = null;
+        openSeriesKey = null;
         folderNameView.setText("recent".equals(kind)
                 ? "Recently added" : "Large files");
         applyFolderVideos();
         updateFolderViewVisibility();
-        folderBrowse.setVisibility(View.GONE);
+        showTab(TAB_HOME);
+        showGroupDetail();
+    }
+
+    /** Shows the group detail inside Home and puts every other
+     *  Home surface (browser, search list, FAB, empty text) away. */
+    private void showGroupDetail() {
         folderDetail.setVisibility(View.VISIBLE);
+        updateHomeModeVisibility();
     }
 
     /**
@@ -1832,17 +2020,35 @@ public class MainActivity extends Activity {
         ((TextView) findViewById(R.id.collection_dup_count)).setText(
                 groups.size() + " groups • "
                         + VideoItem.formatSize(reclaimable) + " reclaimable");
+        int shorts = 0;
+        for (VideoItem v : allVideos) {
+            if (v.isVertical()) shorts++;
+        }
+        TextView shortsView = findViewById(R.id.collection_shorts_count);
+        if (shortsView != null) {
+            shortsView.setText(shorts
+                    + (shorts == 1 ? " vertical video" : " vertical videos"));
+        }
     }
 
-    /** Feeds the open folder's videos (sorted per the folder
+    /** Feeds the open group's videos (sorted per the detail
      *  view's own sort setting) into both the list and the grid
-     *  adapter. Smart collections keep their defining order. */
+     *  adapter. Smart collections keep their defining order. A
+     *  folder detail shows its group card's videos — the folder's
+     *  files minus any a series group claimed — so the detail
+     *  always matches the card's count. */
     private void applyFolderVideos() {
         List<VideoItem> videos;
         if (openCollection != null) {
             videos = computeCollection(openCollection);
+        } else if (openSeriesKey != null) {
+            HomeGroup g = groupsByKey.get(openSeriesKey);
+            videos = sortedCopyFolder(g != null ? g.videos
+                    : new ArrayList<>());
         } else {
-            List<VideoItem> raw = folderMap.get(openFolderPath);
+            HomeGroup g = groupsByKey.get("folder:" + openFolderPath);
+            List<VideoItem> raw = g != null ? g.videos
+                    : folderMap.get(openFolderPath);
             videos = sortedCopyFolder(raw != null ? raw : new ArrayList<>());
         }
         folderVideosAdapter.setVideos(videos);
@@ -1860,45 +2066,52 @@ public class MainActivity extends Activity {
     private void closeFolderDetail() {
         openFolderPath = null;
         openCollection = null;
+        openSeriesKey = null;
         folderDetail.setVisibility(View.GONE);
-        folderBrowse.setVisibility(View.VISIBLE);
+        updateHomeModeVisibility();
     }
 
-    private class FolderAdapter extends BaseAdapter {
-        @Override public int getCount() { return folderPaths.size(); }
-        @Override public Object getItem(int position) { return folderPaths.get(position); }
+    /**
+     * Home group cards (vc21): one adapter class, two instances —
+     * list rows (item_folder) and grid cards (item_folder_grid)
+     * over the same homeGroups data.
+     */
+    private class GroupAdapter extends BaseAdapter {
+        private final boolean grid;
+
+        GroupAdapter(boolean grid) {
+            this.grid = grid;
+        }
+
+        @Override public int getCount() { return homeGroups.size(); }
+        @Override public Object getItem(int position) { return homeGroups.get(position); }
         @Override public long getItemId(int position) { return position; }
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             if (convertView == null) {
-                convertView = getLayoutInflater().inflate(R.layout.item_folder, parent, false);
+                convertView = getLayoutInflater().inflate(grid
+                        ? R.layout.item_folder_grid
+                        : R.layout.item_folder, parent, false);
             }
-            String folderPath = folderPaths.get(position);
-            List<VideoItem> videos = folderMap.get(folderPath);
-            long totalSize = 0;
-            if (videos != null) {
-                for (VideoItem v : videos) totalSize += v.sizeBytes;
-            }
+            HomeGroup g = homeGroups.get(position);
             TextView name = convertView.findViewById(R.id.folder_name);
             TextView meta = convertView.findViewById(R.id.folder_meta);
+            TextView badge = convertView.findViewById(R.id.folder_badge);
             TextView chipCount = convertView.findViewById(R.id.folder_chip_count);
             TextView chipSize = convertView.findViewById(R.id.folder_chip_size);
-            name.setText(folderDisplayName(folderPath));
-            int count = videos != null ? videos.size() : 0;
-            // The line under the name is the parent path (2.6); the
-            // count and size moved into the row's chips.
-            String display = folderDisplayName(folderPath);
-            String parentPath = folderPath.length() > display.length()
-                    ? folderPath.substring(0,
-                            folderPath.length() - display.length())
-                    : "";
-            if (parentPath.endsWith("/")) {
-                parentPath = parentPath.substring(0, parentPath.length() - 1);
-            }
-            meta.setText(parentPath.isEmpty() ? "/" : parentPath);
-            chipCount.setText(count + (count == 1 ? " video" : " videos"));
-            chipSize.setText(VideoItem.formatSize(totalSize));
+            TextView chipSeries = convertView.findViewById(R.id.folder_chip_series);
+            name.setText(g.name);
+            // The line under the name is the full source path: the
+            // folder itself, or (for a series) the folder its
+            // files live in.
+            meta.setText(g.pathLine == null || g.pathLine.isEmpty()
+                    ? "/" : g.pathLine);
+            int count = g.videos.size();
+            badge.setText(String.valueOf(count));
+            chipCount.setText(count + (count == 1 ? " Item" : " Items"));
+            chipSize.setText(VideoItem.formatSize(g.totalSize));
+            chipSeries.setVisibility(g.series ? View.VISIBLE : View.GONE);
             return convertView;
         }
     }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Count badge on a Home group card's folder tile (3.4 vc21):
+     an accent-filled circle; the accent already resolves dynamic
+     colour and the seasonal tint. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="?attr/vyronAccent" />
+</shape>

@@ -61,6 +61,7 @@ public final class BackupJson {
         settings.put("autoPlayNext", AppSettings.autoPlayNext(context));
         settings.put("resume", AppSettings.resumeEnabled(context));
         settings.put("viewGrid", AppSettings.isGridView(context));
+        settings.put("homeGroupsGrid", AppSettings.homeGroupsGrid(context));
         settings.put("sortField", AppSettings.sortField(context));
         settings.put("sortAscending", AppSettings.sortAscending(context));
         settings.put("folderSortField", AppSettings.folderSortField(context));
@@ -331,6 +332,9 @@ public final class BackupJson {
         }
         if (s.has("viewGrid")) {
             AppSettings.setGridView(context, s.optBoolean("viewGrid"));
+        }
+        if (s.has("homeGroupsGrid")) {
+            AppSettings.setHomeGroupsGrid(context, s.optBoolean("homeGroupsGrid"));
         }
         if (s.has("sortField")) {
             int v = s.optInt("sortField", AppSettings.SORT_DATE);

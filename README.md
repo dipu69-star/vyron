@@ -5,7 +5,23 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.4 (versionCode 20) — a design release: the
+- **Version:** 3.4 (versionCode 21) — the Home release: the
+  **Folders tab is gone; Home IS the library browser now**,
+  REX-style — group cards (folder glyph with an accent count
+  badge, bold name, full path, "N Items" and total-size chips)
+  in a list or a 2-column grid (app-bar layout toggle, persisted),
+  a slim **Continue Watching** strip on top, and a floating
+  **resume button** that replays the most recently played video.
+  Groups are smarter than folders: a downloaded series whose
+  episodes share a title (SxxExx / EP n markers, release-group
+  tags and quality tokens stripped) collapses into **one series
+  card** across folders and seasons, opening in episode order;
+  everything else stays in its folder card with only the
+  unclaimed videos counted. The old flat Home (all-videos list,
+  Most Played, sections) is retired — its smart collections
+  (Recently added, Large files, Duplicates) and the Shorts feed
+  now live in the Playlists tab as **Auto collections**, and
+  Favorites was already there. Before it, vc20: the
   app **Settings are rebuilt as category pages** (Appearance,
   Media library, Player, Gestures, Audio, Subtitle, General,
   About) and the **player screen is rebuilt flat and minimal**

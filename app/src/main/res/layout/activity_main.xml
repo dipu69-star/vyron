@@ -46,6 +46,19 @@
                 android:src="@drawable/ic_search"
                 android:tint="?attr/vyronTextPrimary" />
 
+            <!-- Home group layout toggle (vc21): flips Home's
+                 group cards between list and grid. Home only. -->
+            <ImageButton
+                android:id="@+id/btn_bar_layout"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="10dp"
+                android:background="@drawable/btn_circle"
+                android:contentDescription="Switch group layout"
+                android:padding="10dp"
+                android:src="@drawable/ic_view_grid"
+                android:tint="?attr/vyronTextPrimary" />
+
             <ImageButton
                 android:id="@+id/btn_bar_settings"
                 android:layout_width="42dp"
@@ -76,59 +89,10 @@
             android:textColorHint="?attr/vyronTextSecondary"
             android:textSize="15sp" />
 
-        <!-- Library view options (2.1): sort field, direction, grid/list.
-             Shown on the Home tab only; the folder view has its own row. -->
-        <LinearLayout
-            android:id="@+id/view_controls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btn_sort"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:background="@drawable/search_bg"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="1"
-                android:paddingStart="8dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="8dp"
-                android:paddingBottom="8dp"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/btn_order"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/search_bg"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="8dp"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/btn_view"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:background="@drawable/search_bg"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingTop="8dp"
-                android:paddingEnd="12dp"
-                android:paddingBottom="8dp"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="13sp" />
-        </LinearLayout>
+        <!-- (vc21: the old Home sort/order/view row is gone with
+             the flat all-videos Home it controlled. The folder /
+             group detail keeps its own view-options row, and the
+             app-bar layout icon switches Home's group cards.) -->
     </LinearLayout>
 
     <!-- Multi-select action bar (2.1): visible while selecting videos. -->
@@ -190,28 +154,82 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- ============ HOME ============ -->
+        <!-- ============ HOME (vc21: the folder/series group
+             browser; the old flat all-videos Home is gone) ============ -->
         <FrameLayout
             android:id="@+id/tab_home"
             android:layout_width="match_parent"
             android:layout_height="match_parent">
 
+            <!-- Browse mode: Continue Watching strip over the
+                 library group cards (folders + series). -->
+            <LinearLayout
+                android:id="@+id/home_browse"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/continue_wrap"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="16dp"
+                        android:layout_marginTop="12dp"
+                        android:text="Continue Watching"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/continue_strip"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="6dp" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+
+                <ListView
+                    android:id="@+id/home_groups_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_weight="1"
+                    android:dividerHeight="1dp" />
+
+                <GridView
+                    android:id="@+id/home_groups_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="2dp"
+                    android:layout_weight="1"
+                    android:horizontalSpacing="4dp"
+                    android:numColumns="2"
+                    android:padding="7dp"
+                    android:verticalSpacing="4dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Search / multi-select mode: the sectioned video
+                 list, collapsed to a single All Videos section. -->
             <ListView
                 android:id="@+id/home_list"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:dividerHeight="1dp" />
-
-            <!-- Grid alternative for All Videos (2.1 view option). -->
-            <GridView
-                android:id="@+id/home_grid"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:columnWidth="160dp"
-                android:horizontalSpacing="4dp"
-                android:numColumns="2"
-                android:padding="4dp"
-                android:verticalSpacing="4dp"
+                android:dividerHeight="1dp"
                 android:visibility="gone" />
 
             <TextView
@@ -223,29 +241,162 @@
                 android:textColor="?attr/vyronTextSecondary"
                 android:textSize="16sp"
                 android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/folder_detail"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?attr/vyronBg"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="6dp">
+
+                    <Button
+                        android:id="@+id/folder_back"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="‹ Home" />
+
+                    <TextView
+                        android:id="@+id/folder_name"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="17sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- View options (2.1): the folder view has its own
+                     sort setting (3.4, Name ascending by default);
+                     the grid/list toggle is shared with Home. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/btn_sort_f"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/search_bg"
+                        android:ellipsize="end"
+                        android:gravity="center"
+                        android:maxLines="1"
+                        android:paddingStart="8dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btn_order_f"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/search_bg"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/btn_view_f"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/search_bg"
+                        android:gravity="center"
+                        android:paddingStart="12dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="12dp"
+                        android:paddingBottom="8dp"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <ListView
+                    android:id="@+id/folder_videos"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:dividerHeight="1dp" />
+
+                <GridView
+                    android:id="@+id/folder_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:columnWidth="160dp"
+                    android:horizontalSpacing="4dp"
+                    android:numColumns="2"
+                    android:padding="4dp"
+                    android:verticalSpacing="4dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- Resume FAB (vc21): a floating rounded-square play
+                 button, bottom-right, that resumes the most
+                 recently played video. Sits inside the tab area,
+                 so it always stays clear of the bottom nav. -->
+            <ImageButton
+                android:id="@+id/btn_resume_fab"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="18dp"
+                android:layout_marginBottom="18dp"
+                android:background="@drawable/fab_bg"
+                android:contentDescription="Resume last played"
+                android:elevation="6dp"
+                android:padding="16dp"
+                android:src="@drawable/ic_play"
+                android:visibility="gone" />
         </FrameLayout>
 
-        <!-- ============ FOLDERS ============ -->
+        <!-- ============ PLAYLISTS ============ -->
         <FrameLayout
-            android:id="@+id/tab_folders"
+            android:id="@+id/tab_playlists"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:visibility="gone">
 
             <LinearLayout
-                android:id="@+id/folder_browse"
+                android:id="@+id/playlist_list_wrap"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="vertical">
 
-                <!-- Smart collections (3.1): computed from the same
-                     MediaStore scan as the folder list below. -->
+                <!-- Auto collections (3.1, moved to Playlists in vc21):
+                     computed from the same MediaStore scan as
+                     the library. Tapping one opens its videos in
+                     the Home tab's group detail view. -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="16dp"
                     android:layout_marginTop="14dp"
-                    android:text="Smart collections"
+                    android:text="Auto collections"
                     android:textColor="?attr/vyronTextPrimary"
                     android:textSize="17sp"
                     android:textStyle="bold" />
@@ -340,151 +491,38 @@
                         android:textSize="12sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_marginTop="16dp"
-                    android:text="Folders"
-                    android:textColor="?attr/vyronTextPrimary"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
-
-                <ListView
-                    android:id="@+id/folder_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_marginTop="6dp"
-                    android:layout_weight="1"
-                    android:dividerHeight="1dp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/folder_detail"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="?attr/vyronBg"
-                android:orientation="vertical"
-                android:visibility="gone">
-
+                <!-- Shorts feed entry (vc21): its only entry point
+                     was the old Home's Shorts section, so it joins
+                     the other computed collections here. -->
                 <LinearLayout
+                    android:id="@+id/collection_shorts"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="6dp">
-
-                    <Button
-                        android:id="@+id/folder_back"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="‹ Folders" />
-
-                    <TextView
-                        android:id="@+id/folder_name"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-                <!-- View options (2.1): the folder view has its own
-                     sort setting (3.4, Name ascending by default);
-                     the grid/list toggle is shared with Home. -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:orientation="vertical"
                     android:paddingStart="16dp"
+                    android:paddingTop="10dp"
                     android:paddingEnd="16dp"
-                    android:paddingBottom="8dp">
+                    android:paddingBottom="10dp">
 
                     <TextView
-                        android:id="@+id/btn_sort_f"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@drawable/search_bg"
-                        android:ellipsize="end"
-                        android:gravity="center"
-                        android:maxLines="1"
-                        android:paddingStart="8dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="8dp"
-                        android:paddingBottom="8dp"
-                        android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btn_order_f"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/search_bg"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="8dp"
+                        android:text="Shorts"
                         android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
+                        android:textSize="15sp" />
 
                     <TextView
-                        android:id="@+id/btn_view_f"
+                        android:id="@+id/collection_shorts_count"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/search_bg"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="8dp"
-                        android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
+                        android:layout_marginTop="2dp"
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="12sp" />
                 </LinearLayout>
-
-                <ListView
-                    android:id="@+id/folder_videos"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:dividerHeight="1dp" />
-
-                <GridView
-                    android:id="@+id/folder_grid"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:columnWidth="160dp"
-                    android:horizontalSpacing="4dp"
-                    android:numColumns="2"
-                    android:padding="4dp"
-                    android:verticalSpacing="4dp"
-                    android:visibility="gone" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <!-- ============ PLAYLISTS ============ -->
-        <FrameLayout
-            android:id="@+id/tab_playlists"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone">
-
-            <LinearLayout
-                android:id="@+id/playlist_list_wrap"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical">
 
                 <Button
                     android:id="@+id/btn_new_playlist"
@@ -1050,17 +1088,6 @@
             android:paddingTop="7dp"
             android:paddingBottom="7dp"
             android:text="Home"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/nav_folders"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:paddingTop="7dp"
-            android:paddingBottom="7dp"
-            android:text="Folders"
             android:textSize="13sp" />
 
         <TextView
