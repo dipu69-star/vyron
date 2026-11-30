@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.2 (versionCode 6) — Phase 2 of the premium-player roadmap
+- **Version:** 2.3 (versionCode 7) — Phase 3 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -101,22 +101,59 @@ and per-video resume.
   already up to date or the check fails). No new permissions — it uses
   the INTERNET permission the Network tab already needed.
 
+## What's in 2.3 (Phase 3)
+
+- **External subtitle files** — the subtitle button now opens a menu
+  with Off, the embedded tracks, **Load subtitle file…** (system file
+  picker, .srt/.vtt/.ass/.ssa), and **Subtitle settings…**. Files are
+  parsed by VYRON's own parser and rendered on a subtitle line in the
+  player. SRT and WebVTT render with basic styling (italic / bold /
+  underline markers); **ASS/SSA is supported as plain text only** —
+  dialogue text and timing are used, but override tags, positioning,
+  fonts and karaoke timing are not rendered. Text is decoded as UTF-8
+  with an ISO-8859-1 fallback, so Bangla and other scripts display
+  correctly.
+- **Sidecar auto-load** — a subtitle file with the same name as the
+  video in the same folder (`.srt`, then `.vtt`, then `.ass`/`.ssa`)
+  loads automatically. A subtitle you load by hand is remembered for
+  that video and reloaded next time; choosing Off is remembered too.
+- **Subtitle settings** — text size (Small–Extra large), text colour
+  (White / Yellow / Cyan), background (None / Translucent / Solid
+  black) and a delay from −5s to +5s in 0.5s steps (positive = subtitles
+  appear later). Changes apply immediately and persist.
+- **Per-video memory** — the chosen embedded audio track, the subtitle
+  choice (embedded track, external file, or Off) and the aspect mode
+  are stored per video in the database (schema v2, migrated in place)
+  and restored when the video is reopened. Embedded subtitle tracks
+  render through the same subtitle line, so the styling settings apply
+  to them as well.
+- **Pinch zoom and pan** — pinch on the video to zoom from 1x to 3x,
+  drag with one finger to pan while zoomed, double-tap (or the ⋮ menu)
+  to reset. While zoomed, the brightness/volume/seek swipes are
+  disabled, MX-style.
+- **Frame step** — ⋮ menu → Frame step forward / back seeks by one
+  frame while paused, using the video's own frame rate from its
+  metadata (1/30s fallback). The step is a MediaPlayer seek, so it
+  lands on the closest position the decoder can reach.
+
 ## Phase status (honest)
 
 Phases 1 and 2 above are complete and shipped in 2.0 / 2.1; 2.2 adds the
-new logo and the update checker. Planned for
-later phases of the premium spec, **not** in this build yet: external
-subtitle files and subtitle styling, SMB/WebDAV/FTP and Jellyfin
-browsing, background/mini player, local web share, app lock, bottom-tab
-customisation, and per-video speed/track/aspect memory. Nothing in the
-app pretends these exist — there are no placeholder buttons.
+new logo and the update checker; 2.3 adds the subtitle engine,
+per-video track/aspect memory, pinch zoom and frame stepping. Planned
+for later phases of the premium spec, **not** in this build yet:
+SMB/WebDAV/FTP and Jellyfin browsing, background/mini player, local
+web share, app lock, bottom-tab customisation, per-video speed memory,
+and ASS subtitle styling (ASS is plain text for now — see above).
+Nothing in the app pretends these exist — there are no placeholder
+buttons.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.2 installs as
-an update over 1.x / 2.0 / 2.1 — same package, same signing key, your resume
-positions are migrated.
+sources" for your browser/file manager when Android asks). 2.3 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 — same package, same signing key, your
+resume positions are migrated and the database upgrades itself in place.
 
 ## How to build
 
@@ -153,7 +190,10 @@ app/src/main/java/io/github/dipu69_star/vyron/
     VyronDb.java         SQLite layer: play_state, playlists, URL history
     AppSettings.java     SharedPreferences-backed app settings
     PlayerActivity.java  Full-screen player: queue, gestures, repeat/
-                         shuffle, A-B loop, tracks, PiP, sleep timer
+                         shuffle, A-B loop, tracks, PiP, sleep timer,
+                         external subtitles, pinch zoom, frame step
+    Subtitles.java       External subtitle parser: SRT, WebVTT, ASS/SSA
+                         (plain text), UTF-8/Latin-1 decoding
     ShortsActivity.java  Shorts feed: vertical playback, swipe navigation,
                          favorite/share/info/speed rail
     ScopedOps.java       Android 10+ MediaStore consent (rename/delete)

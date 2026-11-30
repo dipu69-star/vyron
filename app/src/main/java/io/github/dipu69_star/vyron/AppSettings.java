@@ -155,4 +155,79 @@ public final class AppSettings {
             default: return R.style.AccentCyan;
         }
     }
+
+    // ------------------------------------------------------------------
+    // Subtitle appearance (2.3): size / colour / background / delay for
+    // the player's subtitle line. Set from the player's subtitle menu,
+    // applied immediately, persisted here.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_SUB_SIZE = "sub_size";     // index
+    private static final String KEY_SUB_COLOR = "sub_color";   // index
+    private static final String KEY_SUB_BG = "sub_bg";         // index
+    private static final String KEY_SUB_DELAY = "sub_delay_ms";// int ms
+
+    public static final String[] SUB_SIZE_LABELS =
+            {"Small", "Medium", "Large", "Extra large"};
+    public static final float[] SUB_SIZE_SP = {14f, 17f, 21f, 26f};
+    public static final String[] SUB_COLOR_LABELS = {"White", "Yellow", "Cyan"};
+    public static final int[] SUB_COLOR_VALUES = {0xFFFFFFFF, 0xFFFFEB3B, 0xFF4DD0E1};
+    public static final String[] SUB_BG_LABELS =
+            {"None", "Translucent black", "Solid black"};
+    public static final int[] SUB_BG_VALUES = {0x00000000, 0x80000000, 0xFF000000};
+
+    /** Largest subtitle delay step range, in either direction. */
+    public static final int SUB_DELAY_MAX_MS = 5000;
+
+    private static int clampedIndex(Context c, String key, int def, int count) {
+        int v = prefs(c).getInt(key, def);
+        return v >= 0 && v < count ? v : def;
+    }
+
+    public static int subSize(Context c) {
+        return clampedIndex(c, KEY_SUB_SIZE, 1, SUB_SIZE_LABELS.length);
+    }
+
+    public static void setSubSize(Context c, int index) {
+        prefs(c).edit().putInt(KEY_SUB_SIZE, index).apply();
+    }
+
+    public static float subSizeSp(Context c) {
+        return SUB_SIZE_SP[subSize(c)];
+    }
+
+    public static int subColor(Context c) {
+        return clampedIndex(c, KEY_SUB_COLOR, 0, SUB_COLOR_LABELS.length);
+    }
+
+    public static void setSubColor(Context c, int index) {
+        prefs(c).edit().putInt(KEY_SUB_COLOR, index).apply();
+    }
+
+    public static int subColorValue(Context c) {
+        return SUB_COLOR_VALUES[subColor(c)];
+    }
+
+    public static int subBg(Context c) {
+        return clampedIndex(c, KEY_SUB_BG, 1, SUB_BG_LABELS.length);
+    }
+
+    public static void setSubBg(Context c, int index) {
+        prefs(c).edit().putInt(KEY_SUB_BG, index).apply();
+    }
+
+    public static int subBgValue(Context c) {
+        return SUB_BG_VALUES[subBg(c)];
+    }
+
+    /** Positive delay shows subtitles later than their timestamps. */
+    public static int subDelayMs(Context c) {
+        int v = prefs(c).getInt(KEY_SUB_DELAY, 0);
+        return Math.max(-SUB_DELAY_MAX_MS, Math.min(SUB_DELAY_MAX_MS, v));
+    }
+
+    public static void setSubDelayMs(Context c, int ms) {
+        int v = Math.max(-SUB_DELAY_MAX_MS, Math.min(SUB_DELAY_MAX_MS, ms));
+        prefs(c).edit().putInt(KEY_SUB_DELAY, v).apply();
+    }
 }
