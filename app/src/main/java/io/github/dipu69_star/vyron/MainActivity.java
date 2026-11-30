@@ -207,6 +207,7 @@ public class MainActivity extends Activity {
 
     // Settings value labels
     private TextView valTheme, valAccent, valSpeed, valSeek, valAutoplay, valResume;
+    private TextView valApplock, valTabs;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -250,6 +251,7 @@ public class MainActivity extends Activity {
         setupViewControls();
         setupSelectionBar();
         setupMiniPlayer();
+        applyTabVisibility();
 
         findViewById(R.id.grant_button).setOnClickListener(v -> requestVideoPermission());
 
@@ -277,6 +279,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        applyTabVisibility();
         updateMiniPlayer();
         if (libraryLoaded && hasVideoPermission()) {
             refreshStates();
@@ -343,6 +346,9 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void showTab(int tab) {
+        // A tab hidden in Settings (2.5) can never be shown; fall
+        // back to Home instead of a blank screen.
+        if (!tabVisible(tab)) tab = TAB_HOME;
         currentTab = tab;
         for (int i = 0; i < tabViews.length; i++) {
             tabViews[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
@@ -363,6 +369,30 @@ public class MainActivity extends Activity {
             refreshServers();
         }
         if (tab == TAB_SETTINGS) refreshSettingsValues();
+    }
+
+    // ------------------------------------------------------------------
+    // Tab visibility (2.5): Folders / Playlists / Network can be
+    // hidden from the bottom nav; Home and Settings always stay.
+    // ------------------------------------------------------------------
+
+    private boolean tabVisible(int tab) {
+        switch (tab) {
+            case TAB_FOLDERS: return AppSettings.showFoldersTab(this);
+            case TAB_PLAYLISTS: return AppSettings.showPlaylistsTab(this);
+            case TAB_NETWORK: return AppSettings.showNetworkTab(this);
+            default: return true;
+        }
+    }
+
+    /** Applies the persisted tab-visibility choices to the bottom
+     *  nav, moving to Home if the open tab just got hidden. */
+    private void applyTabVisibility() {
+        for (int i = 0; i < navLabels.length; i++) {
+            navLabels[i].setVisibility(tabVisible(i)
+                    ? View.VISIBLE : View.GONE);
+        }
+        if (!tabVisible(currentTab)) showTab(TAB_HOME);
     }
 
     // ------------------------------------------------------------------
@@ -1763,6 +1793,8 @@ public class MainActivity extends Activity {
             String url = urlInput.getText().toString().trim();
             playUrl(url);
         });
+        findViewById(R.id.btn_share_wifi).setOnClickListener(v ->
+                startActivity(new Intent(this, ShareActivity.class)));
         urlHistoryList.setOnItemClickListener((parent, view, position, id) -> {
             VyronDb.UrlEntry entry = db.getUrlHistory().get(position);
             playUrl(entry.url);
@@ -1928,9 +1960,14 @@ public class MainActivity extends Activity {
             TextView name = convertView.findViewById(R.id.server_name);
             TextView meta = convertView.findViewById(R.id.server_meta);
             name.setText(s.name);
-            String typeLabel = VyronDb.SERVER_WEBDAV.equals(s.type)
-                    ? (s.secure != 0 ? "WebDAV (HTTPS)" : "WebDAV (HTTP)")
-                    : "FTP";
+            String typeLabel;
+            if (VyronDb.SERVER_WEBDAV.equals(s.type)) {
+                typeLabel = s.secure != 0 ? "WebDAV (HTTPS)" : "WebDAV (HTTP)";
+            } else if (VyronDb.SERVER_JELLYFIN.equals(s.type)) {
+                typeLabel = s.secure != 0 ? "Jellyfin (HTTPS)" : "Jellyfin";
+            } else {
+                typeLabel = "FTP";
+            }
             meta.setText(typeLabel + " • " + s.host + ":"
                     + s.effectivePort() + " • " + s.basePath);
             return convertView;
@@ -1951,25 +1988,28 @@ public class MainActivity extends Activity {
         final Spinner typeIn = new Spinner(this);
         ArrayAdapter<String> typeAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"FTP", "WebDAV"});
+                new String[]{"FTP", "WebDAV", "Jellyfin"});
         typeIn.setAdapter(typeAdapter);
-        typeIn.setSelection(VyronDb.SERVER_WEBDAV.equals(s.type) ? 1 : 0);
+        typeIn.setSelection(VyronDb.SERVER_WEBDAV.equals(s.type) ? 1
+                : VyronDb.SERVER_JELLYFIN.equals(s.type) ? 2 : 0);
         form.addView(typeIn);
         final EditText hostIn = serverField(form, "Host (e.g. 192.168.1.5)",
                 s.host, false);
         final EditText portIn = serverField(form,
                 "Port (blank = default)", s.port > 0
                         ? String.valueOf(s.port) : "", true);
-        final EditText baseIn = serverField(form, "Base path",
+        final EditText baseIn = serverField(form,
+                "Base path (Jellyfin: URL prefix, usually /)",
                 s.basePath, false);
         final EditText userIn = serverField(form,
-                "Username (blank = anonymous)", s.username, false);
+                "Username (blank = anonymous; required for Jellyfin)",
+                s.username, false);
         final EditText passIn = serverField(form, "Password",
                 s.password, false);
         passIn.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         final CheckBox httpsIn = new CheckBox(this);
-        httpsIn.setText("Use HTTPS (WebDAV only)");
+        httpsIn.setText("Use HTTPS (WebDAV / Jellyfin)");
         httpsIn.setChecked(s.secure != 0);
         form.addView(httpsIn);
 
@@ -1984,9 +2024,27 @@ public class MainActivity extends Activity {
                                 Toast.LENGTH_SHORT).show();
                         return;
                     }
+                    int typePos = typeIn.getSelectedItemPosition();
+                    String newType = typePos == 1 ? VyronDb.SERVER_WEBDAV
+                            : typePos == 2 ? VyronDb.SERVER_JELLYFIN
+                            : VyronDb.SERVER_FTP;
+                    String newUser = userIn.getText().toString().trim();
+                    if (VyronDb.SERVER_JELLYFIN.equals(newType)
+                            && newUser.isEmpty()) {
+                        Toast.makeText(this,
+                                "Jellyfin needs a username to sign in",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    // A Jellyfin sign-in cache is only valid for the
+                    // exact connection it was minted on.
+                    boolean connectionChanged = !newType.equals(s.type)
+                            || !host.equals(s.host)
+                            || !newUser.equals(s.username)
+                            || !passIn.getText().toString().equals(s.password)
+                            || (httpsIn.isChecked() ? 1 : 0) != s.secure;
                     s.name = name;
-                    s.type = typeIn.getSelectedItemPosition() == 1
-                            ? VyronDb.SERVER_WEBDAV : VyronDb.SERVER_FTP;
+                    s.type = newType;
                     s.host = host;
                     String portText = portIn.getText().toString().trim();
                     try {
@@ -1997,9 +2055,14 @@ public class MainActivity extends Activity {
                     }
                     s.basePath = ServerSource.normalizeBase(
                             baseIn.getText().toString());
-                    s.username = userIn.getText().toString().trim();
+                    s.username = newUser;
                     s.password = passIn.getText().toString();
                     s.secure = httpsIn.isChecked() ? 1 : 0;
+                    if (VyronDb.SERVER_JELLYFIN.equals(newType)
+                            && connectionChanged) {
+                        s.token = "";
+                        s.remoteUserId = "";
+                    }
                     db.saveServer(s);
                     refreshServers();
                     Toast.makeText(this, "Server saved",
@@ -2094,6 +2157,8 @@ public class MainActivity extends Activity {
         valSeek = findViewById(R.id.val_seek);
         valAutoplay = findViewById(R.id.val_autoplay);
         valResume = findViewById(R.id.val_resume);
+        valApplock = findViewById(R.id.val_applock);
+        valTabs = findViewById(R.id.val_tabs);
 
         findViewById(R.id.row_theme).setOnClickListener(v -> {
             boolean light = AppSettings.isLightTheme(this);
@@ -2184,6 +2249,34 @@ public class MainActivity extends Activity {
                                 dialog.dismiss();
                                 refreshSettingsValues();
                             })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_share).setOnClickListener(v ->
+                startActivity(new Intent(this, ShareActivity.class)));
+
+        findViewById(R.id.row_applock).setOnClickListener(v ->
+                showAppLockDialog());
+
+        findViewById(R.id.row_tabs).setOnClickListener(v -> {
+            final String[] labels = {"Folders", "Playlists", "Network"};
+            final boolean[] checked = {
+                    AppSettings.showFoldersTab(this),
+                    AppSettings.showPlaylistsTab(this),
+                    AppSettings.showNetworkTab(this)};
+            new AlertDialog.Builder(this)
+                    .setTitle("Visible tabs")
+                    .setMultiChoiceItems(labels, checked,
+                            (dialog, which, isChecked) ->
+                                    checked[which] = isChecked)
+                    .setPositiveButton("Apply", (dialog, which) -> {
+                        AppSettings.setShowFoldersTab(this, checked[0]);
+                        AppSettings.setShowPlaylistsTab(this, checked[1]);
+                        AppSettings.setShowNetworkTab(this, checked[2]);
+                        applyTabVisibility();
+                        refreshSettingsValues();
+                    })
                     .setNegativeButton("Cancel", null)
                     .show();
         });
@@ -2298,6 +2391,171 @@ public class MainActivity extends Activity {
         valAutoplay.setText(AppSettings.autoPlayNext(this) ? "On" : "Off");
         valResume.setText(AppSettings.resumeEnabled(this)
                 ? "Resume where I left off" : "Always from start");
+        if (valApplock != null) {
+            if (!AppSettings.hasPin(this)) {
+                valApplock.setText("Off — no PIN set");
+            } else if (AppSettings.lockEnabled(this)) {
+                valApplock.setText("On — PIN set, locks on start");
+            } else {
+                valApplock.setText("PIN set — lock on start is off");
+            }
+        }
+        if (valTabs != null) {
+            List<String> shown = new ArrayList<>();
+            if (AppSettings.showFoldersTab(this)) shown.add("Folders");
+            if (AppSettings.showPlaylistsTab(this)) shown.add("Playlists");
+            if (AppSettings.showNetworkTab(this)) shown.add("Network");
+            if (shown.size() == 3) {
+                valTabs.setText("All tabs shown");
+            } else if (shown.isEmpty()) {
+                valTabs.setText("Only Home and Settings");
+            } else {
+                StringBuilder sb = new StringBuilder("Shown: ");
+                for (int i = 0; i < shown.size(); i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(shown.get(i));
+                }
+                valTabs.setText(sb.toString());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // App lock (2.5): set / change / remove PIN, lock-on-start toggle
+    // ------------------------------------------------------------------
+
+    private void showAppLockDialog() {
+        if (!AppSettings.hasPin(this)) {
+            showSetPinDialog();
+            return;
+        }
+        boolean on = AppSettings.lockEnabled(this);
+        new AlertDialog.Builder(this)
+                .setTitle("App lock")
+                .setItems(new String[]{
+                        on ? "Turn off lock on start"
+                                : "Turn on lock on start",
+                        "Change PIN", "Remove PIN"}, (dialog, which) -> {
+                    if (which == 0) {
+                        AppSettings.setLockEnabled(this, !on);
+                        refreshSettingsValues();
+                        Toast.makeText(this, !on
+                                        ? "App lock is on"
+                                        : "Lock on start is off",
+                                Toast.LENGTH_SHORT).show();
+                    } else if (which == 1) {
+                        showChangePinDialog();
+                    } else {
+                        showRemovePinDialog();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private EditText pinField(LinearLayout form, String hint) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        form.addView(e);
+        return e;
+    }
+
+    private LinearLayout pinForm() {
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, pad / 2, pad, 0);
+        return form;
+    }
+
+    private void showSetPinDialog() {
+        LinearLayout form = pinForm();
+        final EditText pinIn = pinField(form, "New PIN (4–6 digits)");
+        final EditText confirmIn = pinField(form, "Enter it again");
+        new AlertDialog.Builder(this)
+                .setTitle("Set app-lock PIN")
+                .setView(form)
+                .setPositiveButton("Set PIN", (dialog, which) -> {
+                    String pin = pinIn.getText().toString();
+                    if (!PinLock.isValidPin(pin)) {
+                        Toast.makeText(this, "PIN must be 4–6 digits",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (!pin.equals(confirmIn.getText().toString())) {
+                        Toast.makeText(this, "PINs do not match",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AppSettings.setPin(this, pin);
+                    refreshSettingsValues();
+                    Toast.makeText(this, "App lock is on",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showChangePinDialog() {
+        LinearLayout form = pinForm();
+        final EditText currentIn = pinField(form, "Current PIN");
+        final EditText pinIn = pinField(form, "New PIN (4–6 digits)");
+        final EditText confirmIn = pinField(form, "Enter the new PIN again");
+        new AlertDialog.Builder(this)
+                .setTitle("Change PIN")
+                .setView(form)
+                .setPositiveButton("Change", (dialog, which) -> {
+                    if (!AppSettings.checkPin(this,
+                            currentIn.getText().toString())) {
+                        Toast.makeText(this, "Current PIN is wrong",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String pin = pinIn.getText().toString();
+                    if (!PinLock.isValidPin(pin)) {
+                        Toast.makeText(this, "PIN must be 4–6 digits",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (!pin.equals(confirmIn.getText().toString())) {
+                        Toast.makeText(this, "PINs do not match",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    boolean wasEnabled = AppSettings.lockEnabled(this);
+                    AppSettings.setPin(this, pin);
+                    AppSettings.setLockEnabled(this, wasEnabled);
+                    refreshSettingsValues();
+                    Toast.makeText(this, "PIN changed",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showRemovePinDialog() {
+        LinearLayout form = pinForm();
+        final EditText currentIn = pinField(form, "Current PIN");
+        new AlertDialog.Builder(this)
+                .setTitle("Remove PIN and turn the lock off?")
+                .setView(form)
+                .setPositiveButton("Remove", (dialog, which) -> {
+                    if (!AppSettings.checkPin(this,
+                            currentIn.getText().toString())) {
+                        Toast.makeText(this, "Current PIN is wrong",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AppSettings.clearPin(this);
+                    refreshSettingsValues();
+                    Toast.makeText(this, "App lock removed",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private static String formatSpeed(float s) {
