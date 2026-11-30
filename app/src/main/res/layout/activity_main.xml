@@ -713,184 +713,292 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- ============ NETWORK ============ -->
-        <LinearLayout
+        <!-- ============ NETWORK (vc23: clean redesign) ============ -->
+        <!-- This tab carries its own header, so the shared app
+             bar hides while it is showing (see showTab). Layout:
+             header, Stream Link, one unified Local Network list
+             (servers + SMB shares), a Share over Wi-Fi card and
+             the stream History — no grey slab buttons anywhere,
+             and a floating "+ Add connection" pill. -->
+        <FrameLayout
             android:id="@+id/tab_network"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:orientation="vertical"
-            android:paddingStart="16dp"
-            android:paddingTop="16dp"
-            android:paddingEnd="16dp"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="12dp">
 
-                <TextView
-                    android:layout_width="0dp"
+                <!-- Header: title + settings gear (jumps to the
+                     Settings tab, like the app-bar gear). -->
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Servers (FTP / WebDAV / Jellyfin)"
-                    android:textColor="?attr/vyronTextPrimary"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btn_add_server"
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Network"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="24sp"
+                        android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/net_btn_settings"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="@drawable/btn_circle"
+                        android:contentDescription="Settings"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_nav_settings"
+                        android:tint="?attr/vyronTextPrimary" />
+                </LinearLayout>
+
+                <!-- Stream Link: one rounded field (link icon
+                     inside) plus a soft side button that pastes
+                     the clipboard while the field is empty and
+                     becomes Play once there is text. The
+                     keyboard's Go action plays too. -->
+                <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="+ Add server" />
+                    android:layout_marginTop="22dp"
+                    android:text="Stream Link"
+                    android:textColor="?attr/vyronTextSecondary"
+                    android:textSize="15sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/url_input"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/search_bg"
+                        android:drawableStart="@drawable/ic_link"
+                        android:drawablePadding="10dp"
+                        android:drawableTint="?attr/vyronTextSecondary"
+                        android:hint="Type or paste a URL"
+                        android:imeOptions="actionGo"
+                        android:inputType="textUri"
+                        android:maxLines="1"
+                        android:paddingStart="14dp"
+                        android:paddingTop="12dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="12dp"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textColorHint="?attr/vyronTextSecondary"
+                        android:textSize="15sp" />
+
+                    <ImageButton
+                        android:id="@+id/btn_url_action"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="10dp"
+                        android:background="@drawable/glass_card_sm"
+                        android:contentDescription="Paste URL"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_paste"
+                        android:tint="?attr/vyronTextPrimary" />
+                </LinearLayout>
+
+                <!-- Local Network: servers and SMB shares in one
+                     list (servers first, then shares; the meta
+                     line names the type). Tap browses, long-press
+                     keeps the same Open / Edit / Delete actions
+                     as before. -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:text="Local Network"
+                    android:textColor="?attr/vyronTextSecondary"
+                    android:textSize="15sp" />
+
+                <ListView
+                    android:id="@+id/connection_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp" />
+
+                <LinearLayout
+                    android:id="@+id/connection_empty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="26dp"
+                        android:layout_height="26dp"
+                        android:contentDescription="No connection"
+                        android:src="@drawable/ic_wifi_off"
+                        android:tint="?attr/vyronTextSecondary" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="No network connections"
+                            android:textColor="?attr/vyronTextPrimary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Add SMB, FTP, WebDAV or Jellyfin connections to browse network files"
+                            android:textColor="?attr/vyronTextSecondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Share over Wi-Fi: one tidy card; the button
+                     runs the same ShareActivity flow as before. -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="14dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Share over Wi-Fi"
+                            android:textColor="?attr/vyronTextPrimary"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Let another device on the same Wi-Fi watch this phone's videos in its browser."
+                            android:textColor="?attr/vyronTextSecondary"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btn_share_wifi"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:background="@drawable/pill_accent_bg"
+                        android:paddingStart="16dp"
+                        android:paddingTop="9dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="9dp"
+                        android:text="Start sharing"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Stream history (unchanged behaviour: tap
+                     replays, long-press removes). -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:text="History"
+                    android:textColor="?attr/vyronTextSecondary"
+                    android:textSize="15sp" />
+
+                <ListView
+                    android:id="@+id/url_history"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="4dp"
+                    android:layout_weight="1"
+                    android:dividerHeight="1dp" />
+
+                <TextView
+                    android:id="@+id/url_empty"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="16dp"
+                    android:text="No streams played yet."
+                    android:textColor="?attr/vyronTextSecondary"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
-            <ListView
-                android:id="@+id/server_list"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:dividerHeight="1dp" />
-
-            <TextView
-                android:id="@+id/server_empty"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="No servers saved yet. Add one to browse an FTP, WebDAV or Jellyfin server."
-                android:textColor="?attr/vyronTextSecondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <!-- SMB shares (3.1): browsed and played by the VLC
-                 engine, which carries the SMB client. -->
+            <!-- Floating add button: sits inside the tab area,
+                 so it always stays clear of the bottom nav (the
+                 same trick as the Home resume FAB). Opens a
+                 chooser between the two existing add flows. -->
             <LinearLayout
-                android:layout_width="match_parent"
+                android:id="@+id/btn_add_connection"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="18dp"
+                android:layout_marginBottom="18dp"
+                android:background="@drawable/pill_accent_bg"
+                android:elevation="6dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingStart="18dp"
+                android:paddingTop="13dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="13dp">
 
                 <TextView
-                    android:layout_width="0dp"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="SMB shares (VLC engine)"
-                    android:textColor="?attr/vyronTextPrimary"
+                    android:text="+"
+                    android:textColor="#FFFFFF"
                     android:textSize="17sp"
                     android:textStyle="bold" />
 
-                <Button
-                    android:id="@+id/btn_add_smb"
+                <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="+ Add SMB" />
+                    android:layout_marginStart="8dp"
+                    android:text="Add connection"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
             </LinearLayout>
-
-            <ListView
-                android:id="@+id/smb_list"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:dividerHeight="1dp" />
-
-            <TextView
-                android:id="@+id/smb_empty"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="No SMB shares saved. Add one to browse a Windows share or NAS."
-                android:textColor="?attr/vyronTextSecondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="Share over Wi-Fi"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Let another device on the same Wi-Fi watch this phone's videos in its browser."
-                android:textColor="?attr/vyronTextSecondary"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/btn_share_wifi"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Share over Wi-Fi" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="Play from URL"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/url_input"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:background="@drawable/search_bg"
-                android:hint="https://example.com/video.mp4"
-                android:imeOptions="actionGo"
-                android:inputType="textUri"
-                android:maxLines="1"
-                android:paddingStart="14dp"
-                android:paddingTop="10dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="10dp"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textColorHint="?attr/vyronTextSecondary"
-                android:textSize="15sp" />
-
-            <Button
-                android:id="@+id/btn_url_play"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="Play" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
-                android:text="History"
-                android:textColor="?attr/vyronTextPrimary"
-                android:textSize="17sp"
-                android:textStyle="bold" />
-
-            <ListView
-                android:id="@+id/url_history"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_marginTop="6dp"
-                android:layout_weight="1"
-                android:dividerHeight="1dp" />
-
-            <TextView
-                android:id="@+id/url_empty"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_horizontal"
-                android:layout_marginTop="16dp"
-                android:text="No streams played yet."
-                android:textColor="?attr/vyronTextSecondary"
-                android:textSize="14sp"
-                android:visibility="gone" />
-        </LinearLayout>
+        </FrameLayout>
 
         <!-- ============ SETTINGS ============ -->
         <!-- 3.4: an index of categories; each opens a full page

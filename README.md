@@ -5,8 +5,23 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.4 (versionCode 22) — multi-select is
-  redesigned REX-style: a clean top bar (✕ · "X / N Selected" ·
+- **Version:** 3.4 (versionCode 23) — the **Network tab is
+  rebuilt clean**, REX-style: it carries its own "Network"
+  header with a settings gear (the shared app bar steps
+  aside while it shows), a **Stream Link** field whose side
+  button pastes the clipboard while empty and becomes Play
+  once there is text (the keyboard's Go key plays too),
+  saved servers and SMB shares unified into **one Local
+  Network list** of clean cards — same saved data and
+  credentials, same tap-to-browse and long-press Open /
+  Edit / Delete — behind a single calm "No network
+  connections" empty card, **Share over Wi-Fi** as one tidy
+  card with a "Start sharing" pill (the same share flow
+  behind it), the stream history below, and a floating
+  **"+ Add connection"** pill that opens a chooser for the
+  two existing add flows. No grey slab buttons remain on
+  the tab. Before it, vc22 — multi-select is redesigned
+  REX-style: a clean top bar (✕ · "X / N Selected" ·
   a ⋮ menu with Select all and the single-item options), a
   small round accent check badge on the thumbnail's corner
   instead of the old checkbox squares, and a compact floating

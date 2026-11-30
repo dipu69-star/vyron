@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solid accent pill (vc23): the Network tab's floating
+     "+ Add connection" button and its "Start sharing" button.
+     White content sits on top, like the Home resume FAB. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="?attr/vyronAccent" />
+    <corners android:radius="24dp" />
+</shape>

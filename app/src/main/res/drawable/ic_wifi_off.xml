@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Wi-Fi fan with a slash, for the Network tab's empty state
+     (vc23): two arc bands and the source dot around (12,19),
+     cut by a diagonal slash. Tint is applied at the use site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.77,14.25 A9.5,9.5 0 0 1 20.23,14.25 L18.5,15.25 A7.5,7.5 0 0 0 5.5,15.25 Z M6.8,16 A6,6 0 0 1 17.2,16 L15.64,16.9 A4.2,4.2 0 0 0 8.36,16.9 Z M12,17.6c0.77,0 1.4,0.63 1.4,1.4s-0.63,1.4 -1.4,1.4s-1.4,-0.63 -1.4,-1.4S11.23,17.6 12,17.6z M4.2,2.6 L21.4,19.8 L19.8,21.4 L2.6,4.2 Z" />
+</vector>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One saved connection on the Network tab (vc23): servers
+     (FTP / WebDAV / Jellyfin) and SMB shares share this row —
+     a type icon, the name, and a "TYPE • address" meta line,
+     in the same glass card language as the rest of the app.
+     Side margins are 0: the tab's own padding aligns the rows
+     with the section labels. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="5dp"
+    android:layout_marginBottom="5dp"
+    android:background="@drawable/glass_card_sm"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="13dp">
+
+    <ImageView
+        android:id="@+id/conn_icon"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:contentDescription="Connection type"
+        android:tint="?attr/vyronAccent" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="14dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/conn_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="?attr/vyronTextPrimary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/conn_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="?attr/vyronTextSecondary"
+            android:textSize="13sp" />
+    </LinearLayout>
+</LinearLayout>

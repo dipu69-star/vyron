@@ -7,6 +7,7 @@ import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
@@ -38,6 +39,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.inputmethod.EditorInfo;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
@@ -208,10 +210,6 @@ public class MainActivity extends Activity {
     /** Open series group key ("series:<title>", vc21), or null. */
     private String openSeriesKey = null;
 
-    // SMB shares (3.1)
-    private ListView smbList;
-    private SmbAdapter smbAdapter;
-
     // Music tab (3.1)
     private static final int REQ_AUDIO_PERMISSION = 43;
     private final List<AudioItem> allAudio = new ArrayList<>();
@@ -240,16 +238,17 @@ public class MainActivity extends Activity {
     private final Set<String> pickerExisting = new HashSet<>();
     private final Set<String> pickerSelected = new HashSet<>();
 
-    // Network
+    // Network (vc23: servers and SMB shares share one unified
+    // Local Network list; the storage behind it is unchanged —
+    // servers in SQLite, SMB locations in prefs.)
     private EditText urlInput;
+    private ImageButton btnUrlAction;
     private ListView urlHistoryList;
     private UrlAdapter urlAdapter;
     private TextView urlEmpty;
-
-    // Saved servers (2.4)
-    private ListView serverList;
-    private ServerAdapter serverAdapter;
-    private TextView serverEmpty;
+    private ListView connectionList;
+    private ConnectionAdapter connectionAdapter;
+    private View connectionEmpty;
     private static final int REQ_EXPORT_DOC = 1003;
     private static final int REQ_IMPORT_DOC = 1004;
     static final int REQ_PICK_FONT = 1005;
@@ -343,8 +342,7 @@ public class MainActivity extends Activity {
         setupFolders();
         setupPlaylists();
         setupNetwork();
-        setupServers();
-        setupSmb();
+        setupConnections();
         setupMusic();
         setupSettings();
         setupViewControls();
@@ -567,14 +565,20 @@ public class MainActivity extends Activity {
                         null, icon, null, null);
             }
         }
+        // The Network tab carries its own header (vc23), so the
+        // shared app bar steps aside while it is showing; every
+        // other tab keeps the app bar exactly as before.
+        if (appBar != null) {
+            appBar.setVisibility(tab == TAB_NETWORK
+                    ? View.GONE : View.VISIBLE);
+        }
         // The search field and the layout toggle belong to Home
         // only (and not to the group detail inside it).
         updateHomeChrome();
         if (tab == TAB_PLAYLISTS) refreshPlaylistList();
         if (tab == TAB_NETWORK) {
             refreshUrlHistory();
-            refreshServers();
-            refreshSmb();
+            refreshConnections();
         }
         if (tab == TAB_SETTINGS) refreshSettingsValues();
         if (tab == TAB_MUSIC) {
@@ -2595,10 +2599,47 @@ public class MainActivity extends Activity {
         urlHistoryList.setAdapter(urlAdapter);
         styleList(urlHistoryList);
 
-        findViewById(R.id.btn_url_play).setOnClickListener(v -> {
+        // This tab's own header gear (vc23) jumps to Settings,
+        // like the app-bar gear on the other tabs.
+        findViewById(R.id.net_btn_settings).setOnClickListener(
+                v -> showTab(TAB_SETTINGS));
+        // The floating "+ Add connection" pill (vc23) chooses
+        // between the two existing add flows.
+        findViewById(R.id.btn_add_connection).setOnClickListener(
+                v -> showAddConnectionChooser());
+
+        // Stream Link (vc23): the side button pastes the
+        // clipboard while the field is empty and becomes Play
+        // once there is text; the keyboard's Go action plays too.
+        // (The old full-width PLAY slab button is gone.)
+        btnUrlAction = findViewById(R.id.btn_url_action);
+        btnUrlAction.setOnClickListener(v -> {
             String url = urlInput.getText().toString().trim();
-            playUrl(url);
+            if (url.isEmpty()) {
+                pasteUrlFromClipboard();
+            } else {
+                playUrl(url);
+            }
         });
+        urlInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(
+                    CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(
+                    CharSequence s, int a, int b, int c) {
+                updateUrlActionButton();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        urlInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_GO
+                    || actionId == EditorInfo.IME_ACTION_DONE) {
+                playUrl(urlInput.getText().toString().trim());
+                return true;
+            }
+            return false;
+        });
+        updateUrlActionButton();
+
         findViewById(R.id.btn_share_wifi).setOnClickListener(v ->
                 startActivity(new Intent(this, ShareActivity.class)));
         urlHistoryList.setOnItemClickListener((parent, view, position, id) -> {
@@ -2618,6 +2659,53 @@ public class MainActivity extends Activity {
                     .show();
             return true;
         });
+    }
+
+    /** The stream field's side button (vc23): a clipboard while
+     *  the field is empty, an accent Play once it holds text. */
+    private void updateUrlActionButton() {
+        if (btnUrlAction == null || urlInput == null) return;
+        boolean hasText = !urlInput.getText().toString().trim().isEmpty();
+        btnUrlAction.setImageResource(hasText
+                ? R.drawable.ic_play : R.drawable.ic_paste);
+        btnUrlAction.setColorFilter(themeColor(hasText
+                ? R.attr.vyronAccent : R.attr.vyronTextPrimary));
+        btnUrlAction.setContentDescription(hasText ? "Play" : "Paste URL");
+    }
+
+    private void pasteUrlFromClipboard() {
+        ClipboardManager cm = (ClipboardManager)
+                getSystemService(CLIPBOARD_SERVICE);
+        CharSequence text = null;
+        if (cm != null && cm.hasPrimaryClip()
+                && cm.getPrimaryClip() != null
+                && cm.getPrimaryClip().getItemCount() > 0) {
+            text = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+        }
+        if (text == null || text.toString().trim().isEmpty()) {
+            Toast.makeText(this, "Clipboard is empty",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        urlInput.setText(text.toString().trim());
+        urlInput.setSelection(urlInput.getText().length());
+    }
+
+    /** The "+ Add connection" chooser (vc23): the same two add
+     *  dialogs the old per-section add buttons opened. */
+    private void showAddConnectionChooser() {
+        new AlertDialog.Builder(this)
+                .setTitle("Add connection")
+                .setItems(new String[]{
+                        "Server (FTP / WebDAV / Jellyfin)", "SMB share"},
+                        (dialog, which) -> {
+                            if (which == 0) {
+                                showServerDialog(null);
+                            } else {
+                                showSmbDialog(null, -1);
+                            }
+                        })
+                .show();
     }
 
     private void playUrl(String url) {
@@ -2672,112 +2760,180 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
-    // Saved servers (2.4): FTP / WebDAV, browsed by ServerBrowseActivity
+    // Local Network (vc23): ONE unified list for the saved
+    // servers (2.4: FTP / WebDAV / Jellyfin, browsed by
+    // ServerBrowseActivity) and the SMB shares (3.1, browsed by
+    // SmbActivity). Servers come first, then shares; the row's
+    // meta line names the type. The split is presentational
+    // only — servers still live in SQLite and SMB locations
+    // (with their credentials) in prefs, exactly as before.
     // ------------------------------------------------------------------
 
-    private void setupServers() {
-        serverList = findViewById(R.id.server_list);
-        serverEmpty = findViewById(R.id.server_empty);
-        serverAdapter = new ServerAdapter();
-        serverList.setAdapter(serverAdapter);
-        styleList(serverList);
-
-        findViewById(R.id.btn_add_server).setOnClickListener(
-                v -> showServerDialog(null));
-        serverList.setOnItemClickListener((parent, view, position, id) -> {
-            VyronDb.Server s = db.getServers().get(position);
-            Intent intent = new Intent(this, ServerBrowseActivity.class);
-            intent.putExtra(ServerBrowseActivity.EXTRA_SERVER_ID, s.id);
-            startActivity(intent);
-        });
-        serverList.setOnItemLongClickListener((parent, view, position, id) -> {
-            final VyronDb.Server s = db.getServers().get(position);
-            new AlertDialog.Builder(this)
-                    .setTitle(s.name)
-                    .setItems(new String[]{"Open", "Edit", "Delete"},
-                            (dialog, which) -> {
-                                if (which == 0) {
-                                    Intent intent = new Intent(this,
-                                            ServerBrowseActivity.class);
-                                    intent.putExtra(ServerBrowseActivity
-                                            .EXTRA_SERVER_ID, s.id);
-                                    startActivity(intent);
-                                } else if (which == 1) {
-                                    showServerDialog(s);
-                                } else {
-                                    new AlertDialog.Builder(this)
-                                            .setTitle("Delete server?")
-                                            .setMessage(s.name)
-                                            .setPositiveButton("Delete",
-                                                    (d, w) -> {
-                                                        db.deleteServer(s.id);
-                                                        refreshServers();
-                                                    })
-                                            .setNegativeButton("Cancel", null)
-                                            .show();
-                                }
-                            })
-                    .show();
-            return true;
-        });
-        refreshServers();
+    private void setupConnections() {
+        connectionList = findViewById(R.id.connection_list);
+        connectionEmpty = findViewById(R.id.connection_empty);
+        connectionAdapter = new ConnectionAdapter();
+        connectionList.setAdapter(connectionAdapter);
+        styleList(connectionList);
+        connectionList.setOnItemClickListener(
+                (parent, view, position, id) -> {
+                    if (isSmbPosition(position)) {
+                        Intent intent = new Intent(this, SmbActivity.class);
+                        intent.putExtra(SmbActivity.EXTRA_INDEX,
+                                smbIndexAt(position));
+                        startActivity(intent);
+                    } else {
+                        VyronDb.Server s = db.getServers().get(position);
+                        Intent intent = new Intent(this,
+                                ServerBrowseActivity.class);
+                        intent.putExtra(ServerBrowseActivity
+                                .EXTRA_SERVER_ID, s.id);
+                        startActivity(intent);
+                    }
+                });
+        connectionList.setOnItemLongClickListener(
+                (parent, view, position, id) -> {
+                    if (isSmbPosition(position)) {
+                        showSmbActions(smbIndexAt(position));
+                    } else {
+                        showServerActions(db.getServers().get(position));
+                    }
+                    return true;
+                });
+        refreshConnections();
     }
 
+    /** Unified-list addressing: servers occupy [0, serverCount),
+     *  SMB shares follow; an SMB row's own index is what
+     *  SmbActivity and the SMB dialogs have always used. */
+    private boolean isSmbPosition(int position) {
+        return position >= db.getServers().size();
+    }
+
+    private int smbIndexAt(int position) {
+        return position - db.getServers().size();
+    }
+
+    /** The server long-press menu, unchanged from the old
+     *  per-section list: Open / Edit / Delete (with confirm). */
+    private void showServerActions(final VyronDb.Server s) {
+        new AlertDialog.Builder(this)
+                .setTitle(s.name)
+                .setItems(new String[]{"Open", "Edit", "Delete"},
+                        (dialog, which) -> {
+                            if (which == 0) {
+                                Intent intent = new Intent(this,
+                                        ServerBrowseActivity.class);
+                                intent.putExtra(ServerBrowseActivity
+                                        .EXTRA_SERVER_ID, s.id);
+                                startActivity(intent);
+                            } else if (which == 1) {
+                                showServerDialog(s);
+                            } else {
+                                new AlertDialog.Builder(this)
+                                        .setTitle("Delete server?")
+                                        .setMessage(s.name)
+                                        .setPositiveButton("Delete",
+                                                (d, w) -> {
+                                                    db.deleteServer(s.id);
+                                                    refreshServers();
+                                                })
+                                        .setNegativeButton("Cancel", null)
+                                        .show();
+                            }
+                        })
+                .show();
+    }
+
+    private void refreshConnections() {
+        if (connectionAdapter == null) return;
+        connectionAdapter.notifyDataSetChanged();
+        boolean empty = connectionAdapter.getCount() == 0;
+        connectionEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        connectionList.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (!empty) capConnectionListHeight();
+    }
+
+    /** Server saves/deletes refresh through here, as before. */
     private void refreshServers() {
-        if (serverAdapter == null) return;
-        serverAdapter.notifyDataSetChanged();
-        boolean empty = db.getServers().isEmpty();
-        serverEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
-        serverList.setVisibility(empty ? View.GONE : View.VISIBLE);
-        if (!empty) capServerListHeight();
+        refreshConnections();
     }
 
-    /** Keeps the (non-scrolling) Network tab compact: at most ~3 rows. */
-    private void capServerListHeight() {
-        int count = Math.min(serverAdapter.getCount(), 3);
+    /** Keeps the (non-scrolling) Network tab compact: the
+     *  unified list shows at most ~3 rows and scrolls inside
+     *  its window beyond that, like the old server list did. */
+    private void capConnectionListHeight() {
+        int count = Math.min(connectionAdapter.getCount(), 3);
         if (count == 0) return;
-        View child = serverAdapter.getView(0, null, serverList);
+        View child = connectionAdapter.getView(0, null, connectionList);
+        int width = connectionList.getWidth();
+        if (width <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels;
+        }
         child.measure(View.MeasureSpec.makeMeasureSpec(
-                        serverList.getWidth(), View.MeasureSpec.AT_MOST),
+                        width, View.MeasureSpec.AT_MOST),
                 View.MeasureSpec.UNSPECIFIED);
         int row = child.getMeasuredHeight();
-        ViewGroup.LayoutParams lp = serverList.getLayoutParams();
-        int target = row * count + (count - 1);
+        // Rows carry 5dp top + 5dp bottom margins, which the
+        // measured height does not include.
+        int gap = Math.round(10
+                * getResources().getDisplayMetrics().density);
+        ViewGroup.LayoutParams lp = connectionList.getLayoutParams();
+        int target = (row + gap) * count;
         if (lp.height != target) {
             lp.height = target;
-            serverList.setLayoutParams(lp);
+            connectionList.setLayoutParams(lp);
         }
     }
 
-    private class ServerAdapter extends BaseAdapter {
-        @Override public int getCount() { return db.getServers().size(); }
+    private class ConnectionAdapter extends BaseAdapter {
+        @Override public int getCount() {
+            return db.getServers().size()
+                    + AppSettings.smbLocations(MainActivity.this).size();
+        }
         @Override public Object getItem(int position) {
-            return db.getServers().get(position);
+            return isSmbPosition(position)
+                    ? (Object) AppSettings.smbLocations(MainActivity.this)
+                            .get(smbIndexAt(position))
+                    : db.getServers().get(position);
         }
-        @Override public long getItemId(int position) {
-            return db.getServers().get(position).id;
-        }
+        @Override public long getItemId(int position) { return position; }
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
             if (convertView == null) {
                 convertView = getLayoutInflater()
-                        .inflate(R.layout.item_server, parent, false);
+                        .inflate(R.layout.item_connection, parent, false);
             }
-            VyronDb.Server s = db.getServers().get(position);
-            TextView name = convertView.findViewById(R.id.server_name);
-            TextView meta = convertView.findViewById(R.id.server_meta);
-            name.setText(s.name);
-            String typeLabel;
-            if (VyronDb.SERVER_WEBDAV.equals(s.type)) {
-                typeLabel = s.secure != 0 ? "WebDAV (HTTPS)" : "WebDAV (HTTP)";
-            } else if (VyronDb.SERVER_JELLYFIN.equals(s.type)) {
-                typeLabel = s.secure != 0 ? "Jellyfin (HTTPS)" : "Jellyfin";
+            ImageView icon = convertView.findViewById(R.id.conn_icon);
+            TextView name = convertView.findViewById(R.id.conn_name);
+            TextView meta = convertView.findViewById(R.id.conn_meta);
+            if (isSmbPosition(position)) {
+                AppSettings.SmbLocation loc = AppSettings
+                        .smbLocations(MainActivity.this)
+                        .get(smbIndexAt(position));
+                icon.setImageResource(R.drawable.ic_folder);
+                name.setText(loc.displayName());
+                meta.setText("SMB • " + loc.rootUrl()
+                        + (loc.username != null && !loc.username.isEmpty()
+                                ? " • " + loc.username : ""));
             } else {
-                typeLabel = "FTP";
+                VyronDb.Server s = db.getServers().get(position);
+                icon.setImageResource(R.drawable.ic_nav_network);
+                name.setText(s.name);
+                String typeLabel;
+                if (VyronDb.SERVER_WEBDAV.equals(s.type)) {
+                    typeLabel = s.secure != 0
+                            ? "WebDAV (HTTPS)" : "WebDAV (HTTP)";
+                } else if (VyronDb.SERVER_JELLYFIN.equals(s.type)) {
+                    typeLabel = s.secure != 0
+                            ? "Jellyfin (HTTPS)" : "Jellyfin";
+                } else {
+                    typeLabel = "FTP";
+                }
+                meta.setText(typeLabel + " • " + s.host + ":"
+                        + s.effectivePort() + " • " + s.basePath);
             }
-            meta.setText(typeLabel + " • " + s.host + ":"
-                    + s.effectivePort() + " • " + s.basePath);
             return convertView;
         }
     }
@@ -2789,32 +2945,11 @@ public class MainActivity extends Activity {
     // Locations live in prefs (AppSettings.SmbLocation).
     // ------------------------------------------------------------------
 
-    private void setupSmb() {
-        smbList = findViewById(R.id.smb_list);
-        smbAdapter = new SmbAdapter();
-        smbList.setAdapter(smbAdapter);
-        styleList(smbList);
-        findViewById(R.id.btn_add_smb).setOnClickListener(
-                v -> showSmbDialog(null, -1));
-        smbList.setOnItemClickListener((parent, view, position, id) -> {
-            Intent intent = new Intent(this, SmbActivity.class);
-            intent.putExtra(SmbActivity.EXTRA_INDEX, position);
-            startActivity(intent);
-        });
-        smbList.setOnItemLongClickListener((parent, view, position, id) -> {
-            showSmbActions(position);
-            return true;
-        });
-        refreshSmb();
-    }
-
+    /** SMB rows live in the unified connection list (vc23);
+     *  this stays as the refresh entry point the SMB dialogs
+     *  already call. */
     private void refreshSmb() {
-        if (smbAdapter == null) return;
-        smbAdapter.notifyDataSetChanged();
-        boolean empty = AppSettings.smbLocations(this).isEmpty();
-        findViewById(R.id.smb_empty).setVisibility(
-                empty ? View.VISIBLE : View.GONE);
-        smbList.setVisibility(empty ? View.GONE : View.VISIBLE);
+        refreshConnections();
     }
 
     private void showSmbActions(final int index) {
@@ -2882,33 +3017,6 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
-    }
-
-    private class SmbAdapter extends BaseAdapter {
-        @Override public int getCount() {
-            return AppSettings.smbLocations(MainActivity.this).size();
-        }
-        @Override public Object getItem(int position) {
-            return AppSettings.smbLocations(MainActivity.this).get(position);
-        }
-        @Override public long getItemId(int position) { return position; }
-
-        @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            if (convertView == null) {
-                convertView = getLayoutInflater()
-                        .inflate(R.layout.item_server, parent, false);
-            }
-            AppSettings.SmbLocation loc =
-                    AppSettings.smbLocations(MainActivity.this).get(position);
-            TextView name = convertView.findViewById(R.id.server_name);
-            TextView meta = convertView.findViewById(R.id.server_meta);
-            name.setText(loc.displayName());
-            meta.setText("SMB • " + loc.rootUrl()
-                    + (loc.username != null && !loc.username.isEmpty()
-                            ? " • " + loc.username : ""));
-            return convertView;
-        }
     }
 
     // ------------------------------------------------------------------
