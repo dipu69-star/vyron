@@ -8,14 +8,36 @@
     android:paddingEnd="16dp"
     android:paddingBottom="12dp">
 
-    <ImageView
-        android:id="@+id/thumb"
+    <FrameLayout
         android:layout_width="120dp"
-        android:layout_height="68dp"
-        android:background="@drawable/thumb_bg"
-        android:clipToOutline="true"
-        android:contentDescription="@null"
-        android:scaleType="centerCrop" />
+        android:layout_height="68dp">
+
+        <ImageView
+            android:id="@+id/thumb"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/thumb_bg"
+            android:clipToOutline="true"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop" />
+
+        <!-- Shown only for videos that have never been played (2.1). -->
+        <TextView
+            android:id="@+id/new_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:background="?attr/vyronAccent"
+            android:paddingStart="5dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="5dp"
+            android:paddingBottom="1dp"
+            android:text="NEW"
+            android:textColor="#FFFFFF"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="0dp"
@@ -45,7 +67,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:text="★"
-                android:textColor="@color/accent_teal"
+                android:textColor="?attr/vyronAccent"
                 android:textSize="16sp"
                 android:visibility="gone" />
         </LinearLayout>
@@ -66,7 +88,20 @@
             android:layout_marginTop="8dp"
             android:max="1000"
             android:progressBackgroundTint="?attr/vyronProgressTrack"
-            android:progressTint="@color/accent_teal"
+            android:progressTint="?attr/vyronAccent"
             android:visibility="gone" />
     </LinearLayout>
+
+    <!-- Multi-select checkbox (Home All Videos selection mode, 2.1).
+         Non-clickable: the row itself handles taps. -->
+    <CheckBox
+        android:id="@+id/row_check"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="8dp"
+        android:buttonTint="?attr/vyronAccent"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
 </LinearLayout>
