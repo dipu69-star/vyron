@@ -49,6 +49,27 @@
         </LinearLayout>
     </LinearLayout>
 
+    <EditText
+        android:id="@+id/browse_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/search_bg"
+        android:hint="Search this library"
+        android:imeOptions="actionSearch"
+        android:inputType="text"
+        android:maxLines="1"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp"
+        android:textColor="?attr/vyronTextPrimary"
+        android:textColorHint="?attr/vyronTextSecondary"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
     <ProgressBar
         android:id="@+id/browse_progress"
         android:layout_width="wrap_content"
