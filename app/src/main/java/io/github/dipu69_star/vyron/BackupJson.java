@@ -172,8 +172,12 @@ public final class BackupJson {
                 if (item == null) continue;
                 VyronDb.Server s = new VyronDb.Server();
                 s.name = item.optString("name").trim();
-                s.type = VyronDb.SERVER_WEBDAV.equals(item.optString("type"))
-                        ? VyronDb.SERVER_WEBDAV : VyronDb.SERVER_FTP;
+                String importedType = item.optString("type");
+                s.type = VyronDb.SERVER_WEBDAV.equals(importedType)
+                        ? VyronDb.SERVER_WEBDAV
+                        : VyronDb.SERVER_JELLYFIN.equals(importedType)
+                                ? VyronDb.SERVER_JELLYFIN
+                                : VyronDb.SERVER_FTP;
                 s.host = item.optString("host").trim();
                 s.port = item.optInt("port", 0);
                 s.basePath = item.optString("basePath", "/");

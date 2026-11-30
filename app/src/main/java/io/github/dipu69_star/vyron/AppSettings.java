@@ -230,4 +230,106 @@ public final class AppSettings {
         int v = Math.max(-SUB_DELAY_MAX_MS, Math.min(SUB_DELAY_MAX_MS, ms));
         prefs(c).edit().putInt(KEY_SUB_DELAY, v).apply();
     }
+
+    // ------------------------------------------------------------------
+    // Tab visibility (2.5): which optional tabs the bottom nav shows.
+    // Home and Settings are always visible.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_TAB_FOLDERS = "tab_folders";
+    private static final String KEY_TAB_PLAYLISTS = "tab_playlists";
+    private static final String KEY_TAB_NETWORK = "tab_network";
+
+    public static boolean showFoldersTab(Context c) {
+        return prefs(c).getBoolean(KEY_TAB_FOLDERS, true);
+    }
+
+    public static void setShowFoldersTab(Context c, boolean show) {
+        prefs(c).edit().putBoolean(KEY_TAB_FOLDERS, show).apply();
+    }
+
+    public static boolean showPlaylistsTab(Context c) {
+        return prefs(c).getBoolean(KEY_TAB_PLAYLISTS, true);
+    }
+
+    public static void setShowPlaylistsTab(Context c, boolean show) {
+        prefs(c).edit().putBoolean(KEY_TAB_PLAYLISTS, show).apply();
+    }
+
+    public static boolean showNetworkTab(Context c) {
+        return prefs(c).getBoolean(KEY_TAB_NETWORK, true);
+    }
+
+    public static void setShowNetworkTab(Context c, boolean show) {
+        prefs(c).edit().putBoolean(KEY_TAB_NETWORK, show).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // App lock (2.5): a salted PIN hash (see PinLock) plus the
+    // "lock on start" switch. The PIN itself is never stored.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_PIN_SALT = "applock_salt";
+    private static final String KEY_PIN_HASH = "applock_hash";
+    private static final String KEY_LOCK_ENABLED = "applock_enabled";
+
+    public static boolean hasPin(Context c) {
+        return prefs(c).getString(KEY_PIN_HASH, null) != null;
+    }
+
+    public static String pinSalt(Context c) {
+        return prefs(c).getString(KEY_PIN_SALT, null);
+    }
+
+    public static String pinHash(Context c) {
+        return prefs(c).getString(KEY_PIN_HASH, null);
+    }
+
+    /** Stores a new PIN (hashed) and turns the lock on. */
+    public static void setPin(Context c, String pin) {
+        String salt = PinLock.newSalt();
+        prefs(c).edit()
+                .putString(KEY_PIN_SALT, salt)
+                .putString(KEY_PIN_HASH, PinLock.hash(pin, salt))
+                .putBoolean(KEY_LOCK_ENABLED, true)
+                .apply();
+    }
+
+    /** Removes the PIN and turns the lock off. */
+    public static void clearPin(Context c) {
+        prefs(c).edit()
+                .remove(KEY_PIN_SALT)
+                .remove(KEY_PIN_HASH)
+                .putBoolean(KEY_LOCK_ENABLED, false)
+                .apply();
+    }
+
+    public static boolean lockEnabled(Context c) {
+        return hasPin(c) && prefs(c).getBoolean(KEY_LOCK_ENABLED, false);
+    }
+
+    public static void setLockEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_LOCK_ENABLED, on).apply();
+    }
+
+    /** True when the PIN {@code pin} matches the stored hash. */
+    public static boolean checkPin(Context c, String pin) {
+        return PinLock.verify(pin, pinSalt(c), pinHash(c));
+    }
+
+    // ------------------------------------------------------------------
+    // Stable per-install device id (2.5), sent to Jellyfin as its
+    // DeviceId so the server sees one consistent device.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_DEVICE_ID = "device_id";
+
+    public static String deviceId(Context c) {
+        String id = prefs(c).getString(KEY_DEVICE_ID, null);
+        if (id == null) {
+            id = java.util.UUID.randomUUID().toString();
+            prefs(c).edit().putString(KEY_DEVICE_ID, id).apply();
+        }
+        return id;
+    }
 }
