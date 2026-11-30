@@ -5,8 +5,8 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.7 (versionCode 11) — a small player fix release on top
-  of 2.6, the final feature phase of the premium-player roadmap
+- **Version:** 2.8 (versionCode 12) — a one-change release on top of
+  2.7: the home title animation, made clearly visible
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -337,6 +337,21 @@ and per-video resume.
   only while the home screen is in front of you and stops the
   moment you leave it, so it costs no battery in the background.
 
+## What's in 2.8 (title animation fix)
+
+- **Breathing title, now unmistakable** — 2.7 added a gentle fade
+  to the "VYRON" home title (alpha easing to 0.55 over 2.4 s).
+  The 2.7 wiring was audited for this release and was correct —
+  the animator targeted the real title view, started on resume
+  and stopped on pause — but the effect itself was too subtle
+  to notice. 2.8 keeps the same single lightweight AnimatorSet
+  discipline (created once, runs only while the home screen is
+  resumed, restores full alpha and scale when stopped) and makes
+  the breath impossible to miss: alpha now eases 1.0 → 0.30
+  while the title gently grows 1.0 → 1.08 from its left edge,
+  1.6 s each way — a clear, calm pulse, not a blink. Nothing
+  else changed from 2.7.
+
 ## Phase status (honest) — final
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -371,8 +386,8 @@ any third-party library:
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.7 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 — same package, same
+sources" for your browser/file manager when Android asks). 2.8 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5).
 

@@ -1,6 +1,7 @@
 package io.github.dipu69_star.vyron;
 
 import android.Manifest;
+import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
@@ -121,7 +122,7 @@ public class MainActivity extends Activity {
     // Chrome
     private View appBar;
     private TextView appTitle;
-    private ObjectAnimator titleBreath;
+    private AnimatorSet titleBreath;
     private EditText searchBox;
     private View bottomNav;
     private LinearLayout permissionPanel;
@@ -344,22 +345,49 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Title breathing fade (2.7): the "VYRON" app-bar title eases
-     * slowly between full alpha and 0.55 and back (2.4 s each way,
-     * smooth in/out, forever). One animator on one TextView, created
-     * once and reused; it runs only while the activity is resumed,
-     * so it costs nothing in the background, and stopping it restores
-     * full alpha so the title never sits dimmed.
+     * Title breathing pulse (2.8): the "VYRON" app-bar title fades
+     * and grows in one combined breath — alpha 1.0 → 0.30 and scale
+     * 1.0 → 1.08 together, 1.6 s each way, smooth in/out, forever.
+     * (2.7's fade-only version — alpha to 0.55 over 2.4 s — was
+     * wired correctly but too subtle to notice; the deeper fade
+     * plus the gentle growth makes the pulse unmistakable without
+     * turning it into a blink.) One AnimatorSet on one TextView,
+     * created once and reused; it runs only while the activity is
+     * resumed, so it costs nothing in the background, and stopping
+     * it restores full alpha and unit scale so the title never
+     * sits dimmed or enlarged. The pivot is the title's
+     * left-centre, so the left-aligned text grows from its own
+     * left edge without drifting sideways.
      */
     private void startTitleBreathing() {
         if (appTitle == null) return;
+        appTitle.setPivotX(0f);
+        if (appTitle.getHeight() > 0) {
+            appTitle.setPivotY(appTitle.getHeight() / 2f);
+        } else {
+            // Not laid out yet on the very first resume: set the
+            // pivot as soon as the view has been measured.
+            appTitle.post(() ->
+                    appTitle.setPivotY(appTitle.getHeight() / 2f));
+        }
         if (titleBreath == null) {
-            titleBreath = ObjectAnimator.ofFloat(appTitle, View.ALPHA,
-                    1f, 0.55f);
-            titleBreath.setDuration(2400);
-            titleBreath.setRepeatCount(ValueAnimator.INFINITE);
-            titleBreath.setRepeatMode(ValueAnimator.REVERSE);
-            titleBreath.setInterpolator(new AccelerateDecelerateInterpolator());
+            AccelerateDecelerateInterpolator ease =
+                    new AccelerateDecelerateInterpolator();
+            ObjectAnimator fade = ObjectAnimator.ofFloat(
+                    appTitle, View.ALPHA, 1f, 0.30f);
+            ObjectAnimator growX = ObjectAnimator.ofFloat(
+                    appTitle, View.SCALE_X, 1f, 1.08f);
+            ObjectAnimator growY = ObjectAnimator.ofFloat(
+                    appTitle, View.SCALE_Y, 1f, 1.08f);
+            ObjectAnimator[] parts = {fade, growX, growY};
+            for (ObjectAnimator part : parts) {
+                part.setDuration(1600);
+                part.setRepeatCount(ValueAnimator.INFINITE);
+                part.setRepeatMode(ValueAnimator.REVERSE);
+                part.setInterpolator(ease);
+            }
+            titleBreath = new AnimatorSet();
+            titleBreath.playTogether(parts);
         }
         if (!titleBreath.isStarted()) titleBreath.start();
     }
@@ -368,7 +396,11 @@ public class MainActivity extends Activity {
         if (titleBreath != null && titleBreath.isStarted()) {
             titleBreath.cancel();
         }
-        if (appTitle != null) appTitle.setAlpha(1f);
+        if (appTitle != null) {
+            appTitle.setAlpha(1f);
+            appTitle.setScaleX(1f);
+            appTitle.setScaleY(1f);
+        }
     }
 
     @Override
