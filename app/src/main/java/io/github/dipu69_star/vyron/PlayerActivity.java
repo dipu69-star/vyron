@@ -394,6 +394,8 @@ public class PlayerActivity extends Activity {
         findViewById(R.id.btn_pip).setOnClickListener(v -> enterPip());
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
         findViewById(R.id.btn_subs).setOnClickListener(v -> showSubtitleMenu());
+        // Same handoff as the overflow menu's background-play item (2.7).
+        findViewById(R.id.btn_background).setOnClickListener(v -> playInBackground());
         ImageButton moreBtn = findViewById(R.id.btn_more);
         moreBtn.setOnClickListener(v -> showOverflow(moreBtn));
         unlockBtn.setOnClickListener(v -> unlockControls());
