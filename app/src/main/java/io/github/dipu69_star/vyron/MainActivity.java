@@ -15,6 +15,8 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -208,6 +210,17 @@ public class MainActivity extends Activity {
     // Settings value labels
     private TextView valTheme, valAccent, valSpeed, valSeek, valAutoplay, valResume;
     private TextView valApplock, valTabs;
+    private TextView valSeason, valBgplay;
+
+    // Season effects overlay (2.6) + app-bar search toggle state.
+    private SeasonOverlay seasonOverlay;
+    private boolean searchShown = true;
+    private Drawable navPill;
+
+    private static final int[] NAV_ICONS = {
+            R.drawable.ic_nav_home, R.drawable.ic_folder,
+            R.drawable.ic_nav_playlists, R.drawable.ic_nav_network,
+            R.drawable.ic_nav_settings};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -240,7 +253,26 @@ public class MainActivity extends Activity {
         for (int i = 0; i < navLabels.length; i++) {
             final int tab = i;
             navLabels[i].setOnClickListener(v -> showTab(tab));
+            navLabels[i].setCompoundDrawablePadding(
+                    Math.round(3 * getResources().getDisplayMetrics().density));
         }
+
+        // App bar round actions (2.6): search toggles the library
+        // search field; the gear jumps straight to Settings.
+        findViewById(R.id.btn_bar_settings).setOnClickListener(
+                v -> showTab(TAB_SETTINGS));
+        findViewById(R.id.btn_bar_search).setOnClickListener(v -> {
+            searchShown = !searchShown;
+            if (currentTab == TAB_HOME) {
+                searchBox.setVisibility(searchShown
+                        ? View.VISIBLE : View.GONE);
+            }
+        });
+
+        // Season effects overlay (2.6): mode from settings; the
+        // animation itself runs only while resumed (see onResume).
+        seasonOverlay = findViewById(R.id.season_overlay);
+        seasonOverlay.setMode(AppSettings.seasonEffective(this));
 
         setupHome();
         setupFolders();
@@ -279,6 +311,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (seasonOverlay != null) seasonOverlay.start();
         applyTabVisibility();
         updateMiniPlayer();
         if (libraryLoaded && hasVideoPermission()) {
@@ -294,6 +327,12 @@ public class MainActivity extends Activity {
             }
             refreshSettingsValues();
         }
+    }
+
+    @Override
+    protected void onPause() {
+        if (seasonOverlay != null) seasonOverlay.stop();
+        super.onPause();
     }
 
     @Override
@@ -337,8 +376,28 @@ public class MainActivity extends Activity {
     }
 
     private void styleList(ListView list) {
-        list.setDivider(new ColorDrawable(themeColor(R.attr.vyronDivider)));
-        list.setDividerHeight(1);
+        // Rows are glass cards with their own margins (2.6), so the
+        // old hairline divider between them is gone.
+        list.setDivider(null);
+        list.setDividerHeight(0);
+    }
+
+    /** The selected tab's glass pill: accent-tinted fill + stroke. */
+    private Drawable accentPill() {
+        if (navPill == null) {
+            int accent = themeColor(R.attr.vyronAccent);
+            float d = getResources().getDisplayMetrics().density;
+            GradientDrawable g = new GradientDrawable();
+            g.setShape(GradientDrawable.RECTANGLE);
+            g.setCornerRadius(20 * d);
+            g.setColor(Color.argb(54, Color.red(accent),
+                    Color.green(accent), Color.blue(accent)));
+            g.setStroke(Math.max(1, Math.round(1 * d)),
+                    Color.argb(120, Color.red(accent),
+                            Color.green(accent), Color.blue(accent)));
+            navPill = g;
+        }
+        return navPill;
     }
 
     // ------------------------------------------------------------------
@@ -353,13 +412,25 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabViews.length; i++) {
             tabViews[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
             boolean selected = i == tab;
-            navLabels[i].setTextColor(selected
+            int color = selected
                     ? themeColor(R.attr.vyronAccent)
-                    : themeColor(R.attr.vyronTextSecondary));
+                    : themeColor(R.attr.vyronTextSecondary);
+            navLabels[i].setTextColor(color);
             navLabels[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            // Floating glass nav (2.6): the active tab sits in an
+            // accent pill with its icon above the label.
+            navLabels[i].setBackground(selected ? accentPill() : null);
+            Drawable icon = getDrawable(NAV_ICONS[i]);
+            if (icon != null) {
+                icon = icon.mutate();
+                icon.setTint(color);
+                navLabels[i].setCompoundDrawablesWithIntrinsicBounds(
+                        null, icon, null, null);
+            }
         }
         // Search and the view options belong to Home only.
-        searchBox.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
+        searchBox.setVisibility(tab == TAB_HOME && searchShown
+                ? View.VISIBLE : View.GONE);
         if (viewControls != null) {
             viewControls.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
         }
@@ -1472,10 +1543,23 @@ public class MainActivity extends Activity {
             }
             TextView name = convertView.findViewById(R.id.folder_name);
             TextView meta = convertView.findViewById(R.id.folder_meta);
+            TextView chipCount = convertView.findViewById(R.id.folder_chip_count);
+            TextView chipSize = convertView.findViewById(R.id.folder_chip_size);
             name.setText(folderDisplayName(folderPath));
             int count = videos != null ? videos.size() : 0;
-            meta.setText(count + (count == 1 ? " video  •  " : " videos  •  ")
-                    + VideoItem.formatSize(totalSize));
+            // The line under the name is the parent path (2.6); the
+            // count and size moved into the row's chips.
+            String display = folderDisplayName(folderPath);
+            String parentPath = folderPath.length() > display.length()
+                    ? folderPath.substring(0,
+                            folderPath.length() - display.length())
+                    : "";
+            if (parentPath.endsWith("/")) {
+                parentPath = parentPath.substring(0, parentPath.length() - 1);
+            }
+            meta.setText(parentPath.isEmpty() ? "/" : parentPath);
+            chipCount.setText(count + (count == 1 ? " video" : " videos"));
+            chipSize.setText(VideoItem.formatSize(totalSize));
             return convertView;
         }
     }
@@ -2159,6 +2243,34 @@ public class MainActivity extends Activity {
         valResume = findViewById(R.id.val_resume);
         valApplock = findViewById(R.id.val_applock);
         valTabs = findViewById(R.id.val_tabs);
+        valSeason = findViewById(R.id.val_season);
+        valBgplay = findViewById(R.id.val_bgplay);
+
+        findViewById(R.id.row_season).setOnClickListener(v -> {
+            String current = AppSettings.seasonChoice(this);
+            int checked = 0;
+            for (int i = 0; i < AppSettings.SEASON_KEYS.length; i++) {
+                if (AppSettings.SEASON_KEYS[i].equals(current)) checked = i;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Season effects")
+                    .setSingleChoiceItems(AppSettings.SEASON_LABELS, checked,
+                            (dialog, which) -> {
+                                AppSettings.setSeasonChoice(this,
+                                        AppSettings.SEASON_KEYS[which]);
+                                dialog.dismiss();
+                                applySeasonEffects();
+                                refreshSettingsValues();
+                            })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_bgplay).setOnClickListener(v -> {
+            AppSettings.setBackgroundPlay(this,
+                    !AppSettings.backgroundPlay(this));
+            refreshSettingsValues();
+        });
 
         findViewById(R.id.row_theme).setOnClickListener(v -> {
             boolean light = AppSettings.isLightTheme(this);
@@ -2381,9 +2493,37 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Applies the season-effects choice to the overlay at once. */
+    private void applySeasonEffects() {
+        if (seasonOverlay == null) return;
+        seasonOverlay.setMode(AppSettings.seasonEffective(this));
+        seasonOverlay.start();
+    }
+
     private void refreshSettingsValues() {
         if (valTheme == null) return;
         valTheme.setText(AppSettings.isLightTheme(this) ? "Light" : "Dark");
+        if (valSeason != null) {
+            String choice = AppSettings.seasonChoice(this);
+            if (AppSettings.SEASON_AUTO.equals(choice)) {
+                boolean winter = AppSettings.SEASON_WINTER.equals(
+                        AppSettings.seasonEffective(this));
+                valSeason.setText(winter
+                        ? "Auto — Winter (snow) right now"
+                        : "Auto — Summer (embers) right now");
+            } else if (AppSettings.SEASON_WINTER.equals(choice)) {
+                valSeason.setText("Winter — falling snow");
+            } else if (AppSettings.SEASON_SUMMER.equals(choice)) {
+                valSeason.setText("Summer — rising embers");
+            } else {
+                valSeason.setText("Off");
+            }
+        }
+        if (valBgplay != null) {
+            valBgplay.setText(AppSettings.backgroundPlay(this)
+                    ? "On — leaving the player keeps the audio playing"
+                    : "Off — leaving the player pauses");
+        }
         if (valAccent != null) valAccent.setText(AppSettings.accentLabel(this));
         valSpeed.setText(formatSpeed(AppSettings.defaultSpeed(this)) + "×");
         valSeek.setText(AppSettings.seekSeconds(this)
