@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo/yrex-logo.jpg" width="120" alt="YREX Player logo">
+</p>
+
 <h1 align="center">YREX Player</h1>
 
 <p align="center">A clean, fast video player for Android — every format, beautifully simple.</p>
