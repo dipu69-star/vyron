@@ -5,13 +5,19 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.0 (versionCode 14) — the premium glassmorphism
-  redesign of the player interface: compact glass toolbar, a
-  centre control cluster with an accent-glowing play button, a
-  slim bottom row, fading controls and a Glass intensity setting
+- **Version:** 3.1 (versionCode 15) — the universal-format
+  release: a second playback engine (LibVLC, the VLC core) is
+  bundled in the app, so MKV, AVI, FLV, 10-bit and other files
+  the phone's own decoder cannot play now play inside VYRON.
+  Plus a Music tab with a vinyl-style audio player, SMB shares,
+  smart collections with a duplicate finder, seekbar thumbnail
+  previews, a popup mini player and a cleaner, slimmer player
+  interface with an optional Minimal UI mode
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
-- **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
-  third-party libraries at all.
+- **Built with:** Android framework APIs plus one bundled library —
+  LibVLC 3.6.4 (the official VLC engine, `org.videolan.android:libvlc-all`),
+  used only when the framework engine cannot play a file. No ExoPlayer,
+  no AndroidX. The engine is why 3.1 is ~43 MB instead of ~0.3 MB.
 
 ## 📥 How to install
 
@@ -461,7 +467,96 @@ interface was redesigned, following Md's concept mockup.
   as in 2.9, now with the intensity control above. Nothing in
   the UI claims otherwise.
 
-## Phase status (honest) — final
+## What's in 3.1 (the universal-format release)
+
+- **Two playback engines** — the framework engine stays the default
+  (light, fast, hardware-decoded). The bundled **LibVLC engine**
+  (VLC's core, FFmpeg-based) takes over automatically when a file
+  cannot play on the framework engine: a pre-flight check reads the
+  container and codec (AVI / FLV / ASF / APE and inconclusive MKV
+  start on VLC directly; an AVC High-10 profile counts as
+  unsupported), and if framework playback still fails, the player
+  switches engines mid-open at the same position. The Android
+  system "Can't play this video." dialog can never appear. The
+  ⋮ menu also gains **Play with VLC engine** to force the VLC
+  engine for any file. Every player control works in VLC mode:
+  seek, speed, audio/subtitle tracks, aspect, A-B loop, PiP,
+  background play, resume memory, sleep timer.
+- **All formats** — MP4, MOV, MKV, FLV, AVI, 3GP video and M4A,
+  WAV, MP3, APE, FLAC audio all play (framework first, VLC engine
+  for whatever the phone itself cannot decode, including 10-bit
+  and 4K/HDR files, hardware permitting). A **Hardware decoding**
+  setting (Auto / On / Off) controls the VLC engine's decoder
+  preference.
+- **Subtitles, completed** — in VLC mode, embedded subtitle tracks
+  (including **ASS/SSA with their real styling**, rendered by the
+  engine) are listed live in the CC picker with an Off choice;
+  external subtitle files load the same way as before (`:sub-file`
+  under the hood) and are remembered per video. Subtitle **delay**
+  (−5…+5 s) now works in both engines, and subtitle **size and
+  colour** also apply in VLC mode (via the engine's text renderer).
+  Subtitle **gestures** on VYRON's own subtitle line: drag up/down
+  to move it, swipe sideways to shift the delay ±0.5 s, pinch to
+  resize the text. One honest limit: subtitle *position* is set by
+  the VLC engine itself in VLC mode, so the position control
+  applies to the framework renderer only — it is not offered where
+  it cannot work.
+- **Audio delay** — a −2…+2 s adjustment (0.1 s steps) in the
+  player settings, VLC mode (the framework exposes no such API).
+- **Seekbar preview** — scrubbing the seek bar shows a thumbnail
+  of the frame at that position with its time, fetched in the
+  background; files whose frames cannot be extracted simply show
+  no bubble.
+- **Music tab** — a sixth tab listing the phone's audio (MediaStore,
+  no format filter: MP3, FLAC, APE, WAV, M4A…). Audio opens in a
+  **vinyl player**: a rotating disc (the song's embedded cover art
+  as the label when present) that spins while playing, with
+  title/artist, the full player controls, a **lyrics** panel
+  (a same-name `.lrc`/`.txt` file beside the song; timed lines
+  highlight and auto-scroll) and an **equalizer** that works in
+  both engines (framework `audiofx` and the VLC engine's own
+  equalizer). New permission, used only by this tab:
+  READ_MEDIA_AUDIO.
+- **Popup player** — ⋮ menu → "Popup player" shrinks framework
+  playback into a small draggable floating window over the
+  library (play/pause, expand back to the full player at the
+  exact position, close). In VLC mode the same entry uses
+  system Picture-in-Picture.
+- **Smart collections & duplicates** — the Folders tab gains
+  Recently added and Large files (>500 MB) collections, and a
+  **Duplicates** screen grouping videos by size + duration (or
+  name + size) with the reclaimable space per group and
+  multi-select delete through the usual consent flow.
+- **SMB shares** — the Network tab can add SMB locations (host,
+  share/path, optional user/password/domain) and browse and play
+  them through the VLC engine, which carries SMB support
+  (smb2/libdsm verified inside the bundled library). Credentials
+  live only in app preferences and are never exported.
+- **Cleaner player UI** — the 3.0 chrome is slimmed throughout
+  (smaller glass circles, lighter fills, tighter spacing), and a
+  **Minimal player UI** toggle in the player settings reduces the
+  on-screen controls to the essentials (title + ⋮, rewind / play /
+  forward, seekbar + lock + speed); everything else stays one tap
+  away in the ⋮ menu, which gained Audio track / Subtitles / PiP
+  entries so Minimal mode loses nothing. When the controls hide,
+  the screen is 100% video, as before.
+- **Gesture additions** — vertical swipe in the **middle third**
+  now adjusts playback speed (left third brightness and right
+  third volume unchanged); the long-press 2× boost was verified
+  and kept.
+- **File-operations audit** — long-press multi-select now works in
+  folder and collection views too (it previously opened only the
+  item menu there), the list adapter renders selection state, a
+  Select-all button was added, and a wrong-queue bug in the
+  folders selection bar was fixed.
+- **Deliberately not included** — **video Filters** (brightness /
+  contrast / saturation as *video* adjustments): LibVLC's Android
+  Java API exposes no video-adjust controls (verified against the
+  library itself), so there is no Filters UI rather than a fake
+  one. The brightness gesture remains window brightness, as in
+  every previous version.
+
+## Phase status (honest) — updated for 3.1
 
 All six phases are complete and shipped: 2.0 (architecture, five
 tabs, library, full player), 2.1 (playlists, Shorts, file
@@ -474,31 +569,35 @@ visibility) and 2.6 (subtitle font import, background-play fix
 with automatic handoff, the glass interface, season effects
 and a full settings audit).
 
-Three spec items are **intentionally absent rather than faked**,
-all for the same root reason — this build uses Android framework
-APIs only, and the environment VYRON is built in cannot fetch
-any third-party library:
+3.1 then resolved the three items that earlier versions had to
+leave out, by bundling the official LibVLC engine:
 
-- **SMB/CIFS browsing** — there is no SMB client in the Android
-  framework, no protocol library can be fetched here, and a
-  from-scratch SMB2 client is not something that could be shipped
-  reliably. FTP, WebDAV and Jellyfin cover network playback
-  instead. No menu or button anywhere hints that SMB exists.
-- **libmpv playback engine** — libmpv is a native third-party
-  library, unavailable for the same reason. Playback uses
-  Android's native MediaPlayer/VideoView engine throughout.
-- **ASS/SSA subtitle styling** — ASS/SSA files are parsed and
-  shown as plain text (timing and text are real; positioning,
-  colours and karaoke effects are not rendered), as documented
-  in the 2.3 section above.
+- **SMB/CIFS browsing** — present since 3.1 through the VLC
+  engine's own SMB support (see the 3.1 section). The framework
+  still has no SMB client; FTP, WebDAV and Jellyfin remain as
+  before.
+- **A universal playback engine** — libmpv itself is still not
+  used, but the bundled LibVLC engine covers the same ground:
+  any format the framework engine cannot play is played by the
+  VLC engine inside VYRON (see the 3.1 section).
+- **ASS/SSA subtitle styling** — since 3.1, ASS/SSA subtitles
+  render with their real styling in VLC mode. On the framework
+  engine they are still shown as plain text (timing and text
+  real; styling not rendered), as documented in the 2.3 section.
+
+The one feature still intentionally absent rather than faked is
+**video Filters** — LibVLC's Android Java API exposes no
+video-adjust controls (verified against the library), so VYRON
+shows no Filters UI.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 3.0 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 — same package, same
+sources" for your browser/file manager when Android asks). 3.1 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 — same package, same
 signing key, your resume positions are migrated and the database upgrades
-itself in place (schema v4, unchanged since 2.5).
+itself in place (schema v4, unchanged since 2.5). Note the 3.1 APK is
+~43 MB (the bundled VLC engine); earlier versions were ~0.3 MB.
 
 ## How to build
 
@@ -515,8 +614,12 @@ echo "sdk.dir=/path/to/android-sdk" > local.properties
 Notes:
 
 - The only build-time dependency is the Android Gradle Plugin 8.9.1, fetched
-  from Google's Maven repo by the root `build.gradle`. The app itself has zero
-  library dependencies.
+  from Google's Maven repo by the root `build.gradle`. The app's one library
+  dependency is LibVLC 3.6.4 (`org.videolan.android:libvlc-all` from Maven
+  Central). The distributed APK is actually produced by a manual
+  aapt2 / javac / d8 pipeline that places LibVLC's `classes.jar` and its
+  native libraries (arm64-v8a + armeabi-v7a) into the APK; the AAR itself
+  is not part of this source tree.
 - `gradle/wrapper/gradle-wrapper.properties` in this copy pins the Gradle
   8.11.1 distribution to a local zip path used on the build machine; on
   another machine, replace `distributionUrl` with
@@ -588,6 +691,16 @@ app/src/main/java/io/github/dipu69_star/vyron/
                          favorite/share/info/speed rail
     ScopedOps.java       Android 10+ MediaStore consent (rename/delete)
     AspectVideoView.java VideoView subclass enabling the Stretch aspect mode
+    VlcEngine.java       LibVLC engine wrapper (3.1): lazy instance,
+                         media setup, track lists, subtitle/audio
+                         delays, equalizer, hardware-decoding options
+    UnsupportedPlayback.java  Pre-flight container/codec check that
+                         routes each file to the right engine (3.1)
+    SmbActivity.java     SMB share browser over the VLC engine (3.1)
+    DuplicatesActivity.java  Duplicate-video finder and cleanup (3.1)
+    VinylView.java       Rotating vinyl-disc view for audio play (3.1)
+    AudioItem.java       Audio model for the Music tab (3.1)
+    PopupSession.java    Session holder for the popup mini player (3.1)
     VideoAdapter.java    Plain video-row adapter (folders, playlists)
     GridAdapter.java     Grid-cell adapter (Home/folder grid views)
     SectionAdapter.java  Home list adapter (section headers + video rows)

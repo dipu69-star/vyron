@@ -30,7 +30,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
+import android.view.ViewGroup;
+import android.widget.Button;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
@@ -41,6 +45,7 @@ import android.util.Rational;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -115,6 +120,19 @@ import java.util.Random;
  * blur-behind on Android 12+. The floating controls sit over a
  * SurfaceView, which framework views cannot blur — there the
  * premium look is layered translucent glass, by design.
+ *
+ * 3.1 additions: a second playback engine. The bundled LibVLC
+ * engine (see VlcEngine) plays the files the phone's framework
+ * decoder cannot — MKV, 10-bit H.264/HEVC, AV1, AC3/DTS audio, ASS
+ * subtitles. A pre-flight codec check (MediaExtractor +
+ * MediaCodecList, H.264 High 10 special-cased) starts clearly
+ * undecodable files directly in VLC mode; a framework playback
+ * error switches engines mid-flight at the current position. The
+ * raw system "Can't play this video." dialog can never appear —
+ * every error is consumed, and only a file both engines reject
+ * reaches the glass fallback dialog. See UnsupportedPlayback.
+ * All transport, gestures, lifecycle and persistence go through
+ * the eng*() indirection so the two engines share one player UI.
  */
 public class PlayerActivity extends Activity {
 
@@ -130,6 +148,9 @@ public class PlayerActivity extends Activity {
      *  position — used when reclaiming playback from the background
      *  service (2.4). -1/absent = use the saved position. */
     public static final String EXTRA_START_POS = "video_start_pos";
+    /** Extra LibVLC media options (String[]) for the VLC engine —
+     *  used by SMB playback (credentials + network caching) (3.1). */
+    public static final String EXTRA_VLC_OPTIONS = "vlc_options";
 
     private static final float[] SPEEDS =
             {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
@@ -153,6 +174,7 @@ public class PlayerActivity extends Activity {
     private static final int GESTURE_VOLUME = 2;
     private static final int GESTURE_SEEK = 3;
     private static final int GESTURE_SUBSEEK = 4;
+    private static final int GESTURE_SPEED = 5;
 
     private static final int ORIENT_AUTO = 0;
     private static final int ORIENT_LANDSCAPE = 1;
@@ -176,6 +198,8 @@ public class PlayerActivity extends Activity {
     private ImageButton backgroundBtn;
     private LinearLayout seekRow;
     private SeekFxView seekFx;
+    /** Chrome hidden while Minimal UI is on (3.1 clean pass). */
+    private final List<View> minimalHiddenViews = new ArrayList<>();
 
     // Glass redesign (3.0)
     private LinearLayout titlePill;
@@ -215,6 +239,38 @@ public class PlayerActivity extends Activity {
     private boolean embeddedSubActive;        // an embedded track is chosen
     private int lastCueIndex = -1;
     private int subLoadSeq = 0;               // invalidates stale async loads
+    private int playSeq = 0;                  // pre-flight checks (3.1)
+    private AlertDialog unsupportedDialog;    // codec fallback dialog (3.1)
+
+    // VLC engine (3.1): the bundled LibVLC player for files the
+    // framework decoder cannot handle. Created lazily on first use;
+    // vlcMode says which engine currently owns playback.
+    private SurfaceView vlcSurface;
+    private VlcEngine vlc;
+    private boolean vlcMode = false;
+    /** True while VLC audio keeps playing with the vout detached. */
+    private boolean vlcDetachedBg = false;
+    /** External subtitle fed to VLC: its real file path, and the
+     *  original source string (content URI / path) it came from. */
+    private String vlcExtSubPath;
+    private String vlcExtSubSource;
+    /** Extra LibVLC media options from the intent (SMB playback). */
+    private String[] vlcOptions;
+    /** Set when the Hardware decoding setting changed mid-VLC-item:
+     *  the LibVLC instance is recreated at the next engine teardown. */
+    private boolean vlcRecreatePending = false;
+
+    // Seekbar thumbnail preview (3.1)
+    private View scrubPreview;
+    private ImageView scrubThumb;
+    private TextView scrubTime;
+    private MediaMetadataRetriever scrubRetriever;
+    private String scrubRetrieverFor;
+    private final Object scrubLock = new Object();
+    private boolean scrubPreviewOk = true;
+    private boolean scrubFetching = false;
+    private int scrubFetchGen = 0;
+    private int lastScrubFetchMs = -100000;
     private int pendingAudioTrack = -1;       // per-video memory to restore
     private int pendingSubTrack = -2;
     private String pendingSubUri;
@@ -288,10 +344,21 @@ public class PlayerActivity extends Activity {
     private int startVolume = 0;
     private float startBrightness = 0.5f;
     private int startPosition = 0;
+    private float startSpeed = 1.0f;
+    private boolean gestureSpeedDirty = false;
+
+    // Subtitle-view gestures (3.1, item K)
+    private ScaleGestureDetector subPinchDetector;
+    private boolean subPinching = false;
+    private float subPinchFactor = 1f;
+    private float subDownX = 0f;
+    private float subDownY = 0f;
+    private float subLastY = 0f;
+    private boolean subMoved = false;
     private int pendingSeekTarget = -1;
 
     private final Runnable hideRunnable = () -> {
-        if (videoView != null && videoView.isPlaying() && !locked) {
+        if (engPlaying() && !locked) {
             fadeOutControls();
         }
     };
@@ -392,12 +459,12 @@ public class PlayerActivity extends Activity {
     private final Runnable tickRunnable = new Runnable() {
         @Override
         public void run() {
-            if (prepared && !scrubbing && videoView != null) {
-                int pos = videoView.getCurrentPosition();
-                int dur = videoView.getDuration();
+            if (prepared && !scrubbing) {
+                int pos = engPosition();
+                int dur = engDuration();
                 // A-B loop: jump back to A when B is reached.
                 if (abA >= 0 && abB > abA && pos >= abB) {
-                    videoView.seekTo(abA);
+                    engSeekPlain(abA);
                     pos = abA;
                 }
                 if (dur > 0) {
@@ -407,6 +474,7 @@ public class PlayerActivity extends Activity {
                     timeTotal.setText(VideoItem.formatDuration(dur));
                 }
                 updateSubtitle(pos);
+                updateLyricHighlight(pos);
             }
             // A finer tick while external subtitles are showing keeps
             // cue changes close to their timestamps.
@@ -436,8 +504,8 @@ public class PlayerActivity extends Activity {
 
     /** Sleep timer expiry: pause playback and leave the player. */
     private final Runnable sleepRunnable = () -> {
-        if (videoView != null && videoView.isPlaying()) {
-            videoView.pause();
+        if (engPlaying()) {
+            engPause();
             savePosition();
         }
         finish();
@@ -471,6 +539,7 @@ public class PlayerActivity extends Activity {
 
         videoContainer = findViewById(R.id.video_container);
         videoView = findViewById(R.id.video_view);
+        vlcSurface = findViewById(R.id.vlc_surface);
         overlay = findViewById(R.id.controls_overlay);
         // 3.0: the one play/pause button lives in the centre
         // cluster; both fields point at it (the old bottom
@@ -487,11 +556,26 @@ public class PlayerActivity extends Activity {
         gestureBar = findViewById(R.id.gesture_bar);
         gestureLevel = findViewById(R.id.gesture_level);
         seekIndicator = findViewById(R.id.seek_indicator);
+        scrubPreview = findViewById(R.id.scrub_preview);
+        scrubThumb = findViewById(R.id.scrub_thumb);
+        scrubTime = findViewById(R.id.scrub_time);
+        musicPanel = findViewById(R.id.music_panel);
+        vinylView = findViewById(R.id.vinyl_view);
+        musicTitle = findViewById(R.id.music_title);
+        musicArtist = findViewById(R.id.music_artist);
+        lyricsPanel = findViewById(R.id.lyrics_panel);
+        lyricsScroll = findViewById(R.id.lyrics_scroll);
+        lyricsLines = findViewById(R.id.lyrics_lines);
+        findViewById(R.id.btn_lyrics).setOnClickListener(
+                v -> toggleLyricsPanel());
+        findViewById(R.id.btn_lyrics_close).setOnClickListener(
+                v -> hideLyricsPanel());
         unlockBtn = findViewById(R.id.btn_unlock);
         playerTitle = findViewById(R.id.player_title);
         dtIndicator = findViewById(R.id.dt_indicator);
         boostBadge = findViewById(R.id.boost_badge);
         subtitleText = findViewById(R.id.subtitle_text);
+        setupSubtitleTouch();
         applySubtitleStyle();
         setupSubtitleDrag();
         prevBtn = findViewById(R.id.btn_prev);
@@ -582,7 +666,21 @@ public class PlayerActivity extends Activity {
         speedBtn.setCompoundDrawablesWithIntrinsicBounds(null, null,
                 getDrawable(R.drawable.ic_chevron_down), null);
         speedBtn.setCompoundDrawablePadding(dp(4));
+        // Minimal UI (3.1): everything outside the keep-set — the
+        // filename pill + ⋮ on top, rewind/play/forward in the centre,
+        // seek bar + lock + speed at the bottom.
+        minimalHiddenViews.add(findViewById(R.id.btn_back));
+        minimalHiddenViews.add(findViewById(R.id.btn_audio));
+        minimalHiddenViews.add(findViewById(R.id.btn_subs));
+        minimalHiddenViews.add(findViewById(R.id.btn_pip));
+        minimalHiddenViews.add(prevBtn);
+        minimalHiddenViews.add(nextBtn);
+        minimalHiddenViews.add(findViewById(R.id.btn_aspect));
+        minimalHiddenViews.add(backgroundBtn);
+        minimalHiddenViews.add(repeatBtn);
+        minimalHiddenViews.add(findViewById(R.id.btn_rotate));
         applyPlayerPanelSettings();
+        applyMinimalUi();
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -609,6 +707,8 @@ public class PlayerActivity extends Activity {
         });
 
         videoView.setOnTouchListener(this::onVideoTouch);
+        // The VLC surface receives the same gestures in VLC mode.
+        vlcSurface.setOnTouchListener(this::onVideoTouch);
 
         videoView.setOnPreparedListener(mp -> {
             mediaPlayer = mp;
@@ -617,6 +717,7 @@ public class PlayerActivity extends Activity {
             // line as external files (VideoView draws nothing itself).
             mp.setOnTimedTextListener((player, text) -> onEmbeddedTimedText(text));
             restoreTrackMemory(mp);
+            applyFrameworkSubtitles();
             mp.setOnVideoSizeChangedListener((m, w, h) -> {
                 if (w > 0 && h > 0) {
                     videoWidth = w;
@@ -648,16 +749,19 @@ public class PlayerActivity extends Activity {
             }
             applySpeed();
             videoView.start();
+            setupFxEqualizer(mp);
+            updateMusicUi();
             updatePlayPauseIcon();
             updateScreenOnFlag();
             scheduleHide();
         });
         videoView.setOnCompletionListener(mp -> onPlaybackCompleted());
         videoView.setOnErrorListener((mp, what, extra) -> {
-            if (!locked) {
-                fadeInControls();
-            }
-            return false;
+            // Consume the error (3.1): returning false lets VideoView
+            // surface the raw system "Can't play this video." dialog.
+            // Switch to the VLC engine instead.
+            onPlaybackError();
+            return true;
         });
 
         handler.post(tickRunnable);
@@ -697,6 +801,7 @@ public class PlayerActivity extends Activity {
         qIndex = getIntent().getIntExtra(EXTRA_INDEX, 0);
         if (qIndex < 0 || qIndex >= qPaths.size()) qIndex = 0;
         startPosOverride = getIntent().getLongExtra(EXTRA_START_POS, -1);
+        vlcOptions = getIntent().getStringArrayExtra(EXTRA_VLC_OPTIONS);
     }
 
     /** Loads queue item {@code index} and starts it. */
@@ -706,6 +811,20 @@ public class PlayerActivity extends Activity {
         currentPath = qPaths.get(index);
         currentMediaId = qIds.get(index);
         playerTitle.setText(qTitles.get(index));
+        releaseScrubRetriever();
+        // Music mode state (3.1): audio extensions are known at once;
+        // anything else is decided by the metadata probe.
+        currentIsAudio = isAudioName(qPaths.get(index));
+        lyricData = null;
+        lyricsFound = false;
+        lyricsTimed = false;
+        currentLyricIndex = -1;
+        hideLyricsPanel();
+        if (vinylView != null) vinylView.setArt(null);
+        if (musicTitle != null) musicTitle.setText(qTitles.get(index));
+        if (musicArtist != null) musicArtist.setText("");
+        fetchMusicMetadata(index);
+        updateMusicUi();
         prepared = false;
         completed = false;
         videoWidth = 0;
@@ -717,20 +836,456 @@ public class PlayerActivity extends Activity {
         timeTotal.setText("0:00");
         db.markOpened(currentPath);
         favCurrent = db.isFavorite(currentPath);
+        teardownVlc();
         restorePerVideoMemory();
-        videoView.setVideoURI(Uri.parse(qUris.get(index)));
+        preflightAndPlay(index);
         if (!locked) {
             fadeInControls();
         }
         scheduleHide();
     }
 
+    /**
+     * Pre-flight codec check (3.1): reads the video track's format on a
+     * background thread (extractor calls can block on slow storage).
+     * A file the phone's decoders clearly cannot handle starts
+     * directly in the VLC engine; anything else goes to the framework
+     * VideoView, whose error listener switches engines if the attempt
+     * fails anyway. The sequence counter invalidates results that
+     * arrive after the user has already moved to another item.
+     */
+    private void preflightAndPlay(final int index) {
+        final String uriStr = qUris.get(index);
+        final String path = qPaths.get(index);
+        // SMB streams (3.1) belong to the VLC engine outright: the
+        // framework has no SMB access at all.
+        if (uriStr != null && uriStr.startsWith("smb://")) {
+            ++playSeq;
+            startVlcPlayback(index, -1);
+            return;
+        }
+        // Container routing (3.1): AVI / FLV / ASF / WMV / APE have no
+        // framework demuxer even when their codec is supported — go
+        // straight to VLC instead of failing first.
+        final String nameHint = path != null ? path : uriStr;
+        if (UnsupportedPlayback.isVlcOnlyContainer(nameHint)) {
+            ++playSeq;
+            startVlcPlayback(index, -1);
+            return;
+        }
+        final int seq = ++playSeq;
+        new Thread(() -> {
+            int verdict = UnsupportedPlayback
+                    .checkSupport(this, uriStr, path);
+            // Matroska with an inconclusive codec check also starts in
+            // VLC: framework MKV demuxing is too hit-or-miss to trust.
+            final boolean useVlc = verdict
+                    == UnsupportedPlayback.VERDICT_UNSUPPORTED
+                    || (verdict == UnsupportedPlayback.VERDICT_INCONCLUSIVE
+                            && UnsupportedPlayback.isMatroska(nameHint));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()
+                        || seq != playSeq || index != qIndex) {
+                    return;
+                }
+                if (useVlc) {
+                    startVlcPlayback(index, -1);
+                } else {
+                    videoView.setVideoURI(Uri.parse(uriStr));
+                }
+            });
+        }, "vyron-preflight").start();
+    }
+
+    /**
+     * Framework playback failed (3.1): switch to the VLC engine at the
+     * current position instead of dead-ending. The system's dialog
+     * never appears — the error listener consumed the error.
+     */
+    private void onPlaybackError() {
+        if (vlcMode) {
+            // The VLC engine reports its own errors; a framework error
+            // arriving now is stale. Guard anyway.
+            showFinalDialog();
+            return;
+        }
+        int pos = 0;
+        try {
+            pos = videoView.getCurrentPosition();
+        } catch (Exception ignored) {
+        }
+        if (pos <= 0) pos = seekBar.getProgress();
+        switchToVlcEngine(pos);
+    }
+
+    /** Restarts the current item in the VLC engine at {@code pos}. */
+    private void switchToVlcEngine(int pos) {
+        Toast.makeText(this, "Switching player engine…",
+                Toast.LENGTH_SHORT).show();
+        try {
+            videoView.stopPlayback();
+        } catch (Exception ignored) {
+        }
+        mediaPlayer = null;
+        prepared = false;
+        startVlcPlayback(qIndex, pos);
+    }
+
+    /**
+     * Hardware decoding changed (3.1): the LibVLC instance is recreated
+     * on next VLC-mode use — immediately when idle, or at the next
+     * engine teardown while a VLC item is playing.
+     */
+    private void invalidateVlcEngine() {
+        vlcRecreatePending = true;
+        if (vlc != null && !vlcMode) {
+            vlc.release();
+            vlc = null;
+            vlcRecreatePending = false;
+        }
+    }
+
+    /** Both engines failed: the glass dead-end dialog, then leave. */
+    private void showFinalDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        if (unsupportedDialog != null && unsupportedDialog.isShowing()) {
+            return;
+        }
+        if (vlc != null) vlc.stop();
+        if (qIndex < 0 || qIndex >= qUris.size()) {
+            finish();
+            return;
+        }
+        unsupportedDialog = UnsupportedPlayback.showFinalDialog(this,
+                Uri.parse(qUris.get(qIndex)),
+                () -> {
+                    unsupportedDialog = null;
+                    finish();
+                });
+        unsupportedDialog.setOnDismissListener(d -> {
+            if (unsupportedDialog == d) unsupportedDialog = null;
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // VLC engine (3.1)
+    // ------------------------------------------------------------------
+
+    /**
+     * Starts queue item {@code index} in the VLC engine.
+     * {@code fromPosMs} >= 0 is an explicit start position (engine
+     * switch); -1 resolves the normal resume position. The external
+     * subtitle to honour — one already live this session, else the
+     * remembered file, else a sidecar — is resolved to a real file
+     * path off the UI thread (content URIs are copied to cache).
+     */
+    private void startVlcPlayback(final int index, final int fromPosMs) {
+        final int seq = ++playSeq;
+        final String uriStr = qUris.get(index);
+        final String subSource = extSubSource != null ? extSubSource
+                : vlcExtSubSource != null ? vlcExtSubSource
+                : pendingSubUri != null ? pendingSubUri
+                : (pendingSubTrack == -2 ? sidecarSource() : null);
+        new Thread(() -> {
+            final String subPath = resolveSubPath(subSource);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()
+                        || seq != playSeq || index != qIndex) {
+                    return;
+                }
+                long start = fromPosMs >= 0
+                        ? fromPosMs : resolveStartMs();
+                enterVlcMode(uriStr, subPath, subSource, start);
+            });
+        }, "vyron-vlc-start").start();
+    }
+
+    /**
+     * The start position the framework path would have used: a reclaim
+     * from the background service wins once, else the saved resume
+     * position (with the framework's "well into the file" threshold).
+     */
+    private long resolveStartMs() {
+        if (startPosOverride >= 0) {
+            long v = startPosOverride;
+            startPosOverride = -1;
+            return v;
+        }
+        long saved = savedPositionMs();
+        return saved > 5000 ? saved : 0;
+    }
+
+    /** Hands playback of the current item to the VLC engine. */
+    private void enterVlcMode(String uriStr, String subPath,
+                              String subSource, long startMs) {
+        try {
+            videoView.stopPlayback();
+        } catch (Exception ignored) {
+        }
+        mediaPlayer = null;
+        if (vlc == null) {
+            vlc = new VlcEngine(this, vlcSurface, vlcListener);
+        }
+        vlcMode = true;
+        vlcDetachedBg = false;
+        prepared = false;
+        completed = false;
+        // The 2.3 text-overlay subtitle renderer stays off in VLC
+        // mode: LibVLC draws subtitles (ASS styling included) into
+        // its own video output.
+        clearExternalSubtitles();
+        embeddedSubActive = false;
+        vlcExtSubPath = subPath;
+        vlcExtSubSource = subPath != null ? subSource : null;
+        videoView.setVisibility(View.GONE);
+        vlcSurface.setVisibility(View.VISIBLE);
+        applyAspect();
+        applyVlcSubtitleStyle();
+        vlc.play(uriStr, subPath, vlcOptions, startMs);
+        // The per-app delays live on the VLC player (3.1): subtitle
+        // delay mirrors the framework renderer's setting; the audio
+        // delay exists only here (no framework API).
+        vlc.setSpuDelay(AppSettings.subDelayMs(this) * 1000L);
+        vlc.setAudioDelay(AppSettings.audioDelayMs(this) * 1000L);
+        // The framework EQ was bound to the old MediaPlayer session;
+        // VLC uses its own equalizer with the same stored settings.
+        releaseFxEqualizer();
+        applyEqToVlc();
+        applySpeed();
+        updateMusicUi();
+        updatePlayPauseIcon();
+        updateScreenOnFlag();
+        scheduleHide();
+    }
+
+    /** Pushes the shared subtitle size/colour into the VLC engine. */
+    private void applyVlcSubtitleStyle() {
+        if (vlc == null) return;
+        int[] relSizes = {16, 32, 48, 64};
+        vlc.setSubtitleStyle(relSizes[AppSettings.subSize(this)],
+                AppSettings.subColorValue(this));
+    }
+
+    /**
+     * Freetype size/colour are media options, so a mid-playback change
+     * reloads the current VLC media at the same position (3.1).
+     */
+    private void reloadVlcForSubStyle() {
+        if (!vlcMode || vlc == null) return;
+        applyVlcSubtitleStyle();
+        vlc.play(qUris.get(qIndex), vlcExtSubPath, vlcOptions,
+                engPosition());
+        vlc.setSpuDelay(AppSettings.subDelayMs(this) * 1000L);
+        vlc.setAudioDelay(AppSettings.audioDelayMs(this) * 1000L);
+    }
+
+    /** Stops VLC playback and returns the stage to the framework view. */
+    private void teardownVlc() {
+        if (vlc != null) vlc.stop();
+        vlcMode = false;
+        vlcDetachedBg = false;
+        vlcExtSubPath = null;
+        vlcExtSubSource = null;
+        if (vlcSurface != null) vlcSurface.setVisibility(View.GONE);
+        if (videoView != null) videoView.setVisibility(View.VISIBLE);
+        // A Hardware-decoding change made during VLC playback takes
+        // effect now: drop the instance so the next VLC item builds a
+        // fresh LibVLC with the new options.
+        if (vlcRecreatePending && vlc != null) {
+            vlc.release();
+            vlc = null;
+            vlcRecreatePending = false;
+        }
+    }
+
+    /** Callbacks from the VLC engine (already on the main thread). */
+    private final VlcEngine.Listener vlcListener = new VlcEngine.Listener() {
+        @Override
+        public void onPlaying() {
+            if (!vlcMode) return;
+            prepared = true;
+            applySpeed();
+            updatePlayPauseIcon();
+            updateScreenOnFlag();
+            scheduleHide();
+        }
+
+        @Override
+        public void onPaused() {
+            updatePlayPauseIcon();
+            updateScreenOnFlag();
+        }
+
+        @Override
+        public void onEndReached() {
+            if (vlcMode) onPlaybackCompleted();
+        }
+
+        @Override
+        public void onError() {
+            if (vlcMode) showFinalDialog();
+        }
+
+        @Override
+        public void onLengthChanged(long lengthMs) {
+            if (!vlcMode || lengthMs <= 0) return;
+            seekBar.setMax((int) lengthMs);
+            timeTotal.setText(VideoItem.formatDuration((int) lengthMs));
+        }
+
+        @Override
+        public void onVideoSizeChanged(int width, int height) {
+            if (!vlcMode) return;
+            videoWidth = width;
+            videoHeight = height;
+            applyOrientation();
+            applyAspect();
+        }
+    };
+
+    /**
+     * Resolves a subtitle source (content:// URI, file:// URI or
+     * absolute path) to a real file LibVLC can open as :sub-file.
+     * Content URIs are copied into the cache dir. BLOCKING — call
+     * from a background thread. Null when unresolvable.
+     */
+    private String resolveSubPath(String source) {
+        if (source == null) return null;
+        try {
+            if (source.startsWith("content://")) {
+                String ext = ".srt";
+                String lower = source.toLowerCase(java.util.Locale.US);
+                for (String e : new String[]{".srt", ".vtt", ".ass", ".ssa"}) {
+                    if (lower.contains(e)) {
+                        ext = e;
+                        break;
+                    }
+                }
+                File out = new File(getCacheDir(),
+                        "vlc-sub-" + Integer.toHexString(source.hashCode()) + ext);
+                if (!out.isFile() || out.length() == 0) {
+                    InputStream in = getContentResolver()
+                            .openInputStream(Uri.parse(source));
+                    if (in == null) return null;
+                    try {
+                        byte[] bytes = readAllBytes(in);
+                        java.io.FileOutputStream fos =
+                                new java.io.FileOutputStream(out);
+                        try {
+                            fos.write(bytes);
+                        } finally {
+                            fos.close();
+                        }
+                    } finally {
+                        in.close();
+                    }
+                }
+                return out.getAbsolutePath();
+            }
+            if (source.startsWith("file://")) {
+                String p = Uri.parse(source).getPath();
+                return p != null && new File(p).isFile() ? p : null;
+            }
+            if (source.startsWith("http")) return null;
+            return new File(source).isFile() ? source : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Attaches a subtitle file the user just picked while in VLC
+     * mode: resolved to a real path, then added as a live SPU slave.
+     * The choice is written to the same per-video memory the
+     * framework path uses.
+     */
+    private void applyVlcExternalSubtitle(final String source) {
+        final String forPath = currentPath;
+        new Thread(() -> {
+            final String path = resolveSubPath(source);
+            runOnUiThread(() -> {
+                if (!vlcMode || vlc == null || isFinishing()
+                        || currentPath == null
+                        || !currentPath.equals(forPath)) {
+                    return;
+                }
+                if (path != null && vlc.addSubtitle(path)) {
+                    vlcExtSubPath = path;
+                    vlcExtSubSource = source;
+                    db.setSubMemory(currentPath, -1, source);
+                    Toast.makeText(PlayerActivity.this, "Subtitle loaded",
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(PlayerActivity.this,
+                            "Could not read subtitle file",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "vyron-vlc-sub").start();
+    }
+
+    // ------------------------------------------------------------------
+    // Engine indirection (3.1): transport calls go through these so
+    // the framework VideoView and the VLC engine share the controls,
+    // gestures, lifecycle and persistence code above and below.
+    // ------------------------------------------------------------------
+
+    private boolean engPlaying() {
+        if (vlcMode) return vlc != null && vlc.isPlaying();
+        return videoView != null && videoView.isPlaying();
+    }
+
+    private int engPosition() {
+        if (vlcMode) return vlc != null ? (int) vlc.getTime() : 0;
+        if (videoView == null || !prepared) return 0;
+        try {
+            return videoView.getCurrentPosition();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private int engDuration() {
+        if (vlcMode) return vlc != null ? (int) vlc.getLength() : 0;
+        if (videoView == null || !prepared) return 0;
+        try {
+            return videoView.getDuration();
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void engStart() {
+        if (vlcMode) {
+            if (vlc != null) vlc.resume();
+        } else if (videoView != null) {
+            videoView.start();
+        }
+    }
+
+    private void engPause() {
+        if (vlcMode) {
+            if (vlc != null) vlc.pause();
+        } else if (videoView != null) {
+            videoView.pause();
+        }
+    }
+
+    /** Plain seek for internal flows (resume, A-B loop, restarts). */
+    private void engSeekPlain(int ms) {
+        if (vlcMode) {
+            if (vlc != null) vlc.setTime(ms);
+        } else if (videoView != null) {
+            videoView.seekTo(ms);
+        }
+    }
+
     /** Switches to another queue item, remembering where we came from. */
     private void goTo(int index) {
         if (index == qIndex) {
             db.setCompleted(currentPath, false);
-            videoView.seekTo(0);
-            if (!videoView.isPlaying()) videoView.start();
+            engSeekPlain(0);
+            if (!engPlaying()) engStart();
             return;
         }
         savePosition();
@@ -761,8 +1316,8 @@ public class PlayerActivity extends Activity {
 
     private void playPrevious() {
         // Well into the video, Previous restarts it (MX Player behaviour).
-        if (prepared && videoView.getCurrentPosition() > 3000) {
-            videoView.seekTo(0);
+        if (prepared && engPosition() > 3000) {
+            engSeekPlain(0);
             scheduleHide();
             return;
         }
@@ -780,7 +1335,7 @@ public class PlayerActivity extends Activity {
             prev = qPaths.size() - 1;
         }
         if (prev < 0) {
-            videoView.seekTo(0);
+            engSeekPlain(0);
         } else {
             goTo(prev);
         }
@@ -801,8 +1356,8 @@ public class PlayerActivity extends Activity {
     private void onPlaybackCompleted() {
         if (repeatMode == REPEAT_ONE) {
             completed = false;
-            videoView.seekTo(0);
-            videoView.start();
+            engSeekPlain(0);
+            engStart();
             updatePlayPauseIcon();
             return;
         }
@@ -894,7 +1449,8 @@ public class PlayerActivity extends Activity {
                     startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
                 }
                 startBrightness = currentBrightness();
-                startPosition = prepared ? videoView.getCurrentPosition() : 0;
+                startPosition = prepared ? engPosition() : 0;
+                startSpeed = currentSpeed;
                 handler.removeCallbacks(hideIndicatorsRunnable);
                 if (!locked && prepared && zoomScale <= 1f) {
                     handler.removeCallbacks(longPressRunnable);
@@ -938,14 +1494,26 @@ public class PlayerActivity extends Activity {
                     boolean preventTapSeek = AppSettings.playerBool(this,
                             AppSettings.PS_GEST_PREVENT_TAP_SEEK);
                     if (Math.abs(dy) > Math.abs(dx)) {
-                        boolean left = downX < v.getWidth() / 2f;
-                        boolean allowed = left
-                                ? AppSettings.playerBool(this,
-                                        AppSettings.PS_GEST_BRIGHTNESS)
-                                : AppSettings.playerBool(this,
-                                        AppSettings.PS_GEST_VOLUME);
-                        if (!allowed) return true;
-                        gestureMode = left ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
+                        // Vertical swipes split in thirds (3.1):
+                        // left = brightness, middle = playback speed,
+                        // right = volume.
+                        float third = v.getWidth() / 3f;
+                        int zone = downX < third ? 0
+                                : downX < 2 * third ? 1 : 2;
+                        if (zone == 1) {
+                            if (!prepared) return true;
+                            gestureMode = GESTURE_SPEED;
+                        } else {
+                            boolean left = zone == 0;
+                            boolean allowed = left
+                                    ? AppSettings.playerBool(this,
+                                            AppSettings.PS_GEST_BRIGHTNESS)
+                                    : AppSettings.playerBool(this,
+                                            AppSettings.PS_GEST_VOLUME);
+                            if (!allowed) return true;
+                            gestureMode = left ? GESTURE_BRIGHTNESS
+                                    : GESTURE_VOLUME;
+                        }
                     } else if (!preventTapSeek && prepared
                             && AppSettings.playerBool(this,
                                     AppSettings.PS_GEST_SUB_SWIPE)
@@ -973,8 +1541,22 @@ public class PlayerActivity extends Activity {
                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0);
                         showPill(false, (float) next / maxVolume);
                     }
+                } else if (gestureMode == GESTURE_SPEED && prepared) {
+                    // Middle-third vertical swipe (3.1): a full-height
+                    // swipe sweeps 1.5x of rate, clamped to 0.5–2.0x in
+                    // 0.05 steps, applied live through the same path
+                    // as the speed pill.
+                    float next = startSpeed + (-dy / height) * 1.5f;
+                    next = Math.max(0.5f, Math.min(2.0f, next));
+                    next = Math.round(next / 0.05f) * 0.05f;
+                    if (next != currentSpeed) {
+                        currentSpeed = next;
+                        applySpeed();
+                        gestureSpeedDirty = true;
+                        showSpeedIndicator(next);
+                    }
                 } else if (gestureMode == GESTURE_SEEK && prepared) {
-                    int dur = videoView.getDuration();
+                    int dur = engDuration();
                     if (dur > 0) {
                         int delta = (int) (dx / Math.max(1f, v.getWidth()) * dur);
                         int target = Math.max(0, Math.min(dur, startPosition + delta));
@@ -1004,6 +1586,14 @@ public class PlayerActivity extends Activity {
                     endBoost();
                     return true;
                 }
+                if (gestureActive && gestureMode == GESTURE_SPEED
+                        && gestureSpeedDirty) {
+                    // Persist the gesture-set speed like the pill does.
+                    if (currentPath != null) {
+                        db.setSpeed(currentPath, currentSpeed);
+                    }
+                    gestureSpeedDirty = false;
+                }
                 boolean wasGesture = gestureActive;
                 if (gestureActive && (gestureMode == GESTURE_SEEK
                         || gestureMode == GESTURE_SUBSEEK)
@@ -1025,8 +1615,7 @@ public class PlayerActivity extends Activity {
                         // drop them again shortly after it lands.
                         tempSeekReveal = false;
                         handler.postDelayed(() -> {
-                            if (!locked && prepared && videoView != null
-                                    && videoView.isPlaying()) {
+                            if (!locked && prepared && engPlaying()) {
                                 fadeOutControls();
                             }
                         }, 500);
@@ -1171,8 +1760,8 @@ public class PlayerActivity extends Activity {
         boolean rightSide = x > 2f * w / 3f;
         boolean forward = rightSide ^ AppSettings.playerBool(this,
                 AppSettings.PS_GEST_REVERSE_TAP);
-        int pos = videoView.getCurrentPosition();
-        int dur = videoView.getDuration();
+        int pos = engPosition();
+        int dur = engDuration();
         int target = forward
                 ? (dur > 0 ? Math.min(dur, pos + seekMs()) : pos + seekMs())
                 : Math.max(0, pos - seekMs());
@@ -1233,7 +1822,7 @@ public class PlayerActivity extends Activity {
         if (extCues == null || extCues.isEmpty() || !prepared) return -1;
         int delay = AppSettings.subDelayMs(this);
         long t = (long) startPosition - delay; // position on the cue timeline
-        int dur = videoView.getDuration();
+        int dur = engDuration();
         long cueStart;
         if (forward) {
             cueStart = -1;
@@ -1341,6 +1930,145 @@ public class PlayerActivity extends Activity {
         gestureLevel.setLayoutParams(lp);
     }
 
+    // ---------------------------------------------------------------
+    // Subtitle-view gestures (3.1, item K) — framework renderer only:
+    // in VLC mode the subtitle view stays hidden (LibVLC renders
+    // into its own output), so these never engage there. The view
+    // intercepts touches ONLY while a subtitle line is on screen;
+    // otherwise the event falls through to the video gesture layer.
+    //   vertical drag  → subtitle position (the shared offset pref)
+    //   horizontal swipe → subtitle delay ∓/± 0.5s (the shared pref)
+    //   two-finger pinch → subtitle text size (the shared size pref)
+    // ---------------------------------------------------------------
+
+    private void setupSubtitleTouch() {
+        subPinchDetector = new ScaleGestureDetector(this,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScaleBegin(ScaleGestureDetector d) {
+                        subPinching = true;
+                        subPinchFactor = 1f;
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onScale(ScaleGestureDetector d) {
+                        subPinchFactor *= d.getScaleFactor();
+                        int idx = AppSettings.subSize(PlayerActivity.this);
+                        if (subPinchFactor > 1.25f
+                                && idx < AppSettings.SUB_SIZE_SP.length - 1) {
+                            AppSettings.setSubSize(PlayerActivity.this, idx + 1);
+                            applySubtitleStyle();
+                            subPinchFactor = 1f;
+                        } else if (subPinchFactor < 0.8f && idx > 0) {
+                            AppSettings.setSubSize(PlayerActivity.this, idx - 1);
+                            applySubtitleStyle();
+                            subPinchFactor = 1f;
+                        }
+                        return true;
+                    }
+
+                    @Override
+                    public void onScaleEnd(ScaleGestureDetector d) {
+                        subPinching = false;
+                    }
+                });
+        subtitleText.setOnTouchListener((v, e) -> {
+            if (vlcMode || locked
+                    || subtitleText.getVisibility() != View.VISIBLE
+                    || subtitleText.getText().length() == 0) {
+                return false; // no subtitle on screen: pass through
+            }
+            subPinchDetector.onTouchEvent(e);
+            if (subPinching || e.getPointerCount() > 1) {
+                if (e.getActionMasked() == MotionEvent.ACTION_UP
+                        || e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    subPinching = false;
+                }
+                return true;
+            }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    subDownX = e.getX();
+                    subDownY = e.getY();
+                    subLastY = e.getY();
+                    subMoved = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getX() - subDownX;
+                    float dy = e.getY() - subDownY;
+                    if (!subMoved
+                            && Math.max(Math.abs(dx), Math.abs(dy)) > touchSlop) {
+                        subMoved = true;
+                    }
+                    if (subMoved && Math.abs(dy) > Math.abs(dx)) {
+                        // Vertical drag: move the line (up = up).
+                        int h = videoContainer != null
+                                ? videoContainer.getHeight() : 0;
+                        if (h > 0) {
+                            float inc = -(e.getY() - subLastY) / h * 100f;
+                            float pct = AppSettings.subOffsetPct(this) + inc;
+                            pct = Math.max(-30f, Math.min(70f, pct));
+                            AppSettings.setSubOffsetPct(this, pct);
+                            applySubtitleOffset();
+                        }
+                    }
+                    subLastY = e.getY();
+                    return true;
+                }
+                case MotionEvent.ACTION_UP: {
+                    float dx = e.getX() - subDownX;
+                    float dy = e.getY() - subDownY;
+                    if (!subMoved) {
+                        // A plain tap keeps its normal meaning (toggle
+                        // controls / double-tap zones): forward it to
+                        // the video layer with converted coordinates.
+                        int[] subLoc = new int[2];
+                        int[] contLoc = new int[2];
+                        subtitleText.getLocationOnScreen(subLoc);
+                        videoContainer.getLocationOnScreen(contLoc);
+                        handleTap(videoContainer,
+                                e.getX() + subLoc[0] - contLoc[0],
+                                e.getY() + subLoc[1] - contLoc[1]);
+                    } else if (Math.abs(dx) > Math.abs(dy)
+                            && Math.abs(dx) > 48 * getResources()
+                                    .getDisplayMetrics().density) {
+                        // Horizontal swipe: delay −0.5s (left) / +0.5s.
+                        int delta = dx > 0 ? 500 : -500;
+                        int ms = AppSettings.subDelayMs(this) + delta;
+                        ms = Math.max(-AppSettings.SUB_DELAY_MAX_MS,
+                                Math.min(AppSettings.SUB_DELAY_MAX_MS, ms));
+                        AppSettings.setSubDelayMs(this, ms);
+                        lastCueIndex = -1; // re-render with new timing
+                        showSubDelayIndicator(ms);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    return true;
+                default:
+                    return true;
+            }
+        });
+    }
+
+    /** Pill for the middle-third speed gesture (3.1). */
+    private void showSpeedIndicator(float speed) {
+        handler.removeCallbacks(hideIndicatorsRunnable);
+        seekIndicator.setText("Speed " + trimSpeed(speed) + "×");
+        popIn(seekIndicator);
+        seekIndicator.setVisibility(View.VISIBLE);
+    }
+
+    /** Pill for the subtitle-swipe delay change (3.1). */
+    private void showSubDelayIndicator(int delayMs) {
+        handler.removeCallbacks(hideIndicatorsRunnable);
+        seekIndicator.setText("Subtitle delay " + formatDelay(delayMs));
+        popIn(seekIndicator);
+        seekIndicator.setVisibility(View.VISIBLE);
+        handler.postDelayed(hideIndicatorsRunnable, 900);
+    }
+
     private void showSeekIndicator(int targetMs, int deltaMs) {
         handler.removeCallbacks(hideIndicatorsRunnable);
         String sign = deltaMs >= 0 ? "+" : "−";
@@ -1404,21 +2132,15 @@ public class PlayerActivity extends Activity {
      */
     private void applyAspect() {
         if (videoView == null || videoContainer == null) return;
-        FrameLayout.LayoutParams lp =
-                (FrameLayout.LayoutParams) videoView.getLayoutParams();
-        lp.gravity = Gravity.CENTER;
-        lp.rightMargin = 0;
-        lp.bottomMargin = 0;
         int cw = videoContainer.getWidth();
         int ch = videoContainer.getHeight();
         if (cw <= 0 || ch <= 0) {
             // Container not measured yet: fill it, re-apply once laid out.
             videoView.setStretch(aspectMode == ASPECT_STRETCH);
-            lp.width = FrameLayout.LayoutParams.MATCH_PARENT;
-            lp.height = FrameLayout.LayoutParams.MATCH_PARENT;
-            lp.leftMargin = 0;
-            lp.topMargin = 0;
-            videoView.setLayoutParams(lp);
+            sizeSurface(videoView, FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT, 0, 0);
+            sizeSurface(vlcSurface, FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT, 0, 0);
             videoContainer.post(this::applyAspect);
             return;
         }
@@ -1440,11 +2162,28 @@ public class PlayerActivity extends Activity {
         int maxPanY = Math.max(0, (dh - ch) / 2);
         panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
         panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
-        lp.width = dw;
-        lp.height = dh;
-        lp.leftMargin = Math.round(panX);
-        lp.topMargin = Math.round(panY);
-        videoView.setLayoutParams(lp);
+        // Both engines' surfaces get the same box; only one is visible.
+        sizeSurface(videoView, dw, dh, Math.round(panX), Math.round(panY));
+        sizeSurface(vlcSurface, dw, dh, Math.round(panX), Math.round(panY));
+        if (vlc != null) {
+            vlc.setAspect(aspectMode, videoWidth, videoHeight);
+        }
+    }
+
+    /** Applies one computed aspect box to a video surface view. */
+    private void sizeSurface(View view, int width, int height,
+                             int marginX, int marginY) {
+        if (view == null) return;
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) view.getLayoutParams();
+        lp.gravity = Gravity.CENTER;
+        lp.rightMargin = 0;
+        lp.bottomMargin = 0;
+        lp.width = width;
+        lp.height = height;
+        lp.leftMargin = marginX;
+        lp.topMargin = marginY;
+        view.setLayoutParams(lp);
     }
 
     /** Back to 1x with no pan (new video, or double-tap while zoomed). */
@@ -1494,6 +2233,7 @@ public class PlayerActivity extends Activity {
             dtIndicator.setVisibility(View.GONE);
             boostBadge.setVisibility(View.GONE);
             subtitleText.setVisibility(View.GONE);
+            hideScrubPreview();
         }
     }
 
@@ -1502,6 +2242,14 @@ public class PlayerActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void showTrackPicker(boolean audio) {
+        if (vlcMode) {
+            if (audio) {
+                showVlcAudioPicker();
+            } else {
+                showVlcSubtitleMenu();
+            }
+            return;
+        }
         if (mediaPlayer == null) {
             Toast.makeText(this,
                     audio ? "No other audio tracks" : "No subtitle tracks",
@@ -1627,8 +2375,172 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /** Audio picker fed by the VLC engine's live track list (3.1). */
+    private void showVlcAudioPicker() {
+        if (vlc == null) {
+            Toast.makeText(this, "No other audio tracks",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        org.videolan.libvlc.MediaPlayer.TrackDescription[] tracks =
+                vlc.getAudioTracks();
+        if (tracks == null || tracks.length < 2) {
+            Toast.makeText(this, "No other audio tracks",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[tracks.length];
+        int current = vlc.getAudioTrack();
+        int checked = -1;
+        for (int i = 0; i < tracks.length; i++) {
+            labels[i] = tracks[i].name != null && !tracks[i].name.isEmpty()
+                    ? tracks[i].name : "Audio " + (i + 1);
+            if (tracks[i].id == current) checked = i;
+        }
+        final org.videolan.libvlc.MediaPlayer.TrackDescription[] ft = tracks;
+        new AlertDialog.Builder(this)
+                .setTitle("Audio track")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    // Session-only: VLC track ids mean nothing to the
+                    // framework engine's per-video memory.
+                    vlc.setAudioTrack(ft[which].id);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        scheduleHide();
+    }
+
+    /**
+     * Subtitle menu in VLC mode (3.1): LibVLC renders the subtitles
+     * itself (ASS styling included), so the entries drive its SPU
+     * track list — queried live, so tracks that appear after playback
+     * starts are included. The 2.3 external-file flow is here too;
+     * the text-overlay renderer and its settings stay framework-only.
+     */
+    private void showVlcSubtitleMenu() {
+        List<String> labels = new ArrayList<>();
+        List<Integer> actions = new ArrayList<>();
+        List<Integer> actionIds = new ArrayList<>();
+
+        org.videolan.libvlc.MediaPlayer.TrackDescription[] spu =
+                vlc != null ? vlc.getSpuTracks() : null;
+        int currentSpu = vlc != null ? vlc.getSpuTrack() : -1;
+        boolean anyActive = currentSpu >= 0 || vlcExtSubPath != null;
+        labels.add("Off" + (!anyActive ? " ✓" : ""));
+        actions.add(0);
+        actionIds.add(-1);
+
+        if (spu != null) {
+            for (int i = 0; i < spu.length; i++) {
+                String name = spu[i].name != null && !spu[i].name.isEmpty()
+                        ? spu[i].name : "Subtitle " + (i + 1);
+                labels.add(name + (spu[i].id == currentSpu ? " ✓" : ""));
+                actions.add(1);
+                actionIds.add(spu[i].id);
+            }
+        }
+        if ((spu == null || spu.length == 0) && vlcExtSubPath == null) {
+            // Never a dead list: say plainly there is nothing embedded.
+            labels.add("No subtitles in this file");
+            actions.add(-1);
+            actionIds.add(-1);
+        }
+        if (vlcExtSubPath != null) {
+            labels.add("External subtitle file — remove");
+            actions.add(4);
+            actionIds.add(-1);
+        }
+        labels.add("Load subtitle file…");
+        actions.add(2);
+        actionIds.add(-1);
+        labels.add("Subtitle settings…");
+        actions.add(5);
+        actionIds.add(-1);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitles")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    int action = actions.get(which);
+                    if (action == 0) {
+                        vlc.setSpuTrack(-1);
+                        vlcExtSubPath = null;
+                        vlcExtSubSource = null;
+                        db.setSubMemory(currentPath, -1, null);
+                    } else if (action == 1) {
+                        // Any listed track (embedded, or the external
+                        // file's slave track) — session state only:
+                        // VLC track ids mean nothing to the framework
+                        // engine's per-video memory.
+                        vlc.setSpuTrack(actionIds.get(which));
+                    } else if (action == 2) {
+                        pickSubtitleFile();
+                    } else if (action == 4) {
+                        // Removing the file means restarting the media
+                        // without :sub-file, at the same position.
+                        vlcExtSubPath = null;
+                        vlcExtSubSource = null;
+                        db.setSubMemory(currentPath, -1, null);
+                        vlc.play(qUris.get(qIndex), null, vlcOptions,
+                                engPosition());
+                        Toast.makeText(PlayerActivity.this,
+                                "External subtitle removed",
+                                Toast.LENGTH_SHORT).show();
+                    } else if (action == 5) {
+                        showVlcSubtitleSettings();
+                    }
+                    scheduleHide();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        scheduleHide();
+    }
+
+    /**
+     * Subtitle settings in VLC mode (3.1): the same per-app size /
+     * colour / delay values as the framework renderer. Delay applies
+     * live via setSpuDelay; size and colour are freetype media
+     * options, so changing them reloads the media in place. Position
+     * is not offered here — LibVLC's renderer positions subtitles
+     * itself (ASS tracks keep their authored positions); the
+     * position setting applies to the framework renderer only.
+     */
+    private void showVlcSubtitleSettings() {
+        String[] rows = {
+                "Text size: " + AppSettings.SUB_SIZE_LABELS[AppSettings.subSize(this)],
+                "Text color: " + AppSettings.SUB_COLOR_LABELS[AppSettings.subColor(this)],
+                "Delay: " + formatDelay(AppSettings.subDelayMs(this))
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitle settings")
+                .setItems(rows, (dialog, which) -> {
+                    if (which == 0) {
+                        pickSubSetting("Text size", AppSettings.SUB_SIZE_LABELS,
+                                AppSettings.subSize(this), v -> {
+                                    AppSettings.setSubSize(PlayerActivity.this, v);
+                                    reloadVlcForSubStyle();
+                                });
+                    } else if (which == 1) {
+                        pickSubSetting("Text color", AppSettings.SUB_COLOR_LABELS,
+                                AppSettings.subColor(this), v -> {
+                                    AppSettings.setSubColor(PlayerActivity.this, v);
+                                    reloadVlcForSubStyle();
+                                });
+                    } else {
+                        showSubDelayDialog();
+                    }
+                })
+                .setNegativeButton("Back", null)
+                .show();
+        scheduleHide();
+    }
+
     /** The subtitle button's menu: Off, embedded tracks, external file. */
     private void showSubtitleMenu() {
+        if (vlcMode) {
+            showVlcSubtitleMenu();
+            return;
+        }
         List<String> labels = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
         List<Integer> actionTracks = new ArrayList<>();
@@ -1796,7 +2708,13 @@ public class PlayerActivity extends Activity {
         } catch (Exception ignored) {
             // A non-persistable grant still lets us read it this session.
         }
-        loadExternalSubtitle(uri.toString(), true, false);
+        if (vlcMode) {
+            // VLC renders subtitles itself: hand it the file instead
+            // of feeding the text-overlay renderer.
+            applyVlcExternalSubtitle(uri.toString());
+        } else {
+            loadExternalSubtitle(uri.toString(), true, false);
+        }
         scheduleHide();
     }
 
@@ -1834,9 +2752,11 @@ public class PlayerActivity extends Activity {
             final List<Subtitles.Cue> cues =
                     bytes == null ? null : Subtitles.parse(bytes);
             handler.post(() -> {
-                if (seq != subLoadSeq || isFinishing() || currentPath == null
+                if (seq != subLoadSeq || isFinishing() || vlcMode
+                        || currentPath == null
                         || !currentPath.equals(forPath)) {
-                    return; // a newer video (or load) superseded this one
+                    return; // a newer video (or load) superseded this one,
+                    // or the VLC engine owns subtitles for this item
                 }
                 if (cues == null || cues.isEmpty()) {
                     if (!silent) {
@@ -1891,12 +2811,20 @@ public class PlayerActivity extends Activity {
      * simply re-derived on every open.
      */
     private void trySidecarSubtitles() {
+        File sf = findSidecarSubtitle();
+        if (sf != null) {
+            loadExternalSubtitle(sf.getAbsolutePath(), false, true);
+        }
+    }
+
+    /** The sidecar subtitle file for the current video, or null. */
+    private File findSidecarSubtitle() {
         if (currentPath == null || currentPath.startsWith("http")
                 || currentPath.startsWith("content:")) {
-            return;
+            return null;
         }
         File video = new File(currentPath);
-        if (!video.isFile() || video.getParentFile() == null) return;
+        if (!video.isFile() || video.getParentFile() == null) return null;
         String name = video.getName();
         int dot = name.lastIndexOf('.');
         String base = dot > 0 ? name.substring(0, dot) : name;
@@ -1904,10 +2832,16 @@ public class PlayerActivity extends Activity {
         for (String ext : exts) {
             File sf = new File(video.getParentFile(), base + ext);
             if (sf.isFile() && sf.canRead()) {
-                loadExternalSubtitle(sf.getAbsolutePath(), false, true);
-                return;
+                return sf;
             }
         }
+        return null;
+    }
+
+    /** Sidecar subtitle as a source string for the VLC path, or null. */
+    private String sidecarSource() {
+        File sf = findSidecarSubtitle();
+        return sf != null ? sf.getAbsolutePath() : null;
     }
 
     // -- Per-video memory --
@@ -1942,6 +2876,19 @@ public class PlayerActivity extends Activity {
         resetZoom();
         cachedFrameMs = 0;
         applyAspect();
+        // The remembered external file / sidecar is applied by
+        // whichever engine starts the item (3.1): the framework path
+        // loads it into the text renderer (applyFrameworkSubtitles,
+        // from onPrepared); the VLC path passes the file to LibVLC.
+    }
+
+    /**
+     * Framework-mode subtitle memory (called once the MediaPlayer is
+     * prepared): the remembered external file wins; with no memory at
+     * all, a sidecar file next to the video auto-loads.
+     */
+    private void applyFrameworkSubtitles() {
+        if (vlcMode) return;
         if (pendingSubUri != null) {
             loadExternalSubtitle(pendingSubUri, true, true);
         } else if (pendingSubTrack == -2) {
@@ -2070,8 +3017,9 @@ public class PlayerActivity extends Activity {
                 (FrameLayout.LayoutParams) subtitleText.getLayoutParams();
         float d = getResources().getDisplayMetrics().density;
         // 3.0: the bottom block is slimmer (one button row + the
-        // seek row); 116dp clears it with a small gap.
-        int base = Math.round(116f * d);
+        // seek row); 104dp clears it with a small gap (the bottom
+        // block slimmed in the 3.1 clean pass).
+        int base = Math.round(104f * d);
         int h = videoContainer != null ? videoContainer.getHeight() : 0;
         if (h <= 0) {
             // Not laid out yet: keep the base margin; onCreate's
@@ -2160,6 +3108,14 @@ public class PlayerActivity extends Activity {
                 .show();
     }
 
+    /** Bottom / Top / Custom, from the stored vertical offset. */
+    private String subPositionLabel() {
+        float pct = AppSettings.subOffsetPct(this);
+        if (pct <= 1f) return "Bottom";
+        if (pct >= 55f) return "Top";
+        return "Custom";
+    }
+
     private void showSubtitleSettings() {
         String fontName = AppSettings.subFontName(this);
         String[] rows = {
@@ -2167,6 +3123,7 @@ public class PlayerActivity extends Activity {
                 "Text color: " + AppSettings.SUB_COLOR_LABELS[AppSettings.subColor(this)],
                 "Background: " + AppSettings.SUB_BG_LABELS[AppSettings.subBg(this)],
                 "Delay: " + formatDelay(AppSettings.subDelayMs(this)),
+                "Position: " + subPositionLabel(),
                 "Font: " + (fontName == null ? "Default" : fontName)
         };
         new AlertDialog.Builder(this)
@@ -2192,6 +3149,19 @@ public class PlayerActivity extends Activity {
                                 });
                     } else if (which == 3) {
                         showSubDelayDialog();
+                    } else if (which == 4) {
+                        // Position rides the existing drag offset:
+                        // Bottom is the default line, Top parks it
+                        // near the top of the video.
+                        pickSubSetting("Position",
+                                new String[]{"Bottom", "Top"},
+                                "Top".equals(subPositionLabel()) ? 1 : 0,
+                                v -> {
+                                    AppSettings.setSubOffsetPct(
+                                            PlayerActivity.this,
+                                            v == 1 ? 65f : 0f);
+                                    applySubtitleStyle();
+                                });
                     } else {
                         showFontDialog();
                     }
@@ -2216,6 +3186,38 @@ public class PlayerActivity extends Activity {
                     AppSettings.setSubDelayMs(PlayerActivity.this,
                             which * step - AppSettings.SUB_DELAY_MAX_MS);
                     lastCueIndex = -1; // re-render with the new timing
+                    if (vlcMode && vlc != null) {
+                        // Same value, VLC's own delay API (3.1).
+                        vlc.setSpuDelay(AppSettings.subDelayMs(
+                                PlayerActivity.this) * 1000L);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /**
+     * Audio delay picker (3.1, VLC mode only — the framework
+     * MediaPlayer exposes no audio-delay API): −2s…+2s in 0.1s
+     * steps, applied live via LibVLC's setAudioDelay, persisted
+     * per-app. "0.0s" is the reset.
+     */
+    private void showAudioDelayDialog() {
+        int step = 100;
+        int count = (2 * AppSettings.AUDIO_DELAY_MAX_MS) / step + 1;
+        String[] labels = new String[count];
+        for (int i = 0; i < count; i++) {
+            labels[i] = formatDelay(i * step - AppSettings.AUDIO_DELAY_MAX_MS);
+        }
+        int checked = (AppSettings.audioDelayMs(this)
+                + AppSettings.AUDIO_DELAY_MAX_MS) / step;
+        new AlertDialog.Builder(this)
+                .setTitle("Audio delay")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    int ms = which * step - AppSettings.AUDIO_DELAY_MAX_MS;
+                    AppSettings.setAudioDelayMs(PlayerActivity.this, ms);
+                    if (vlc != null) vlc.setAudioDelay(ms * 1000L);
                     dialog.dismiss();
                 })
                 .setNegativeButton("Cancel", null)
@@ -2410,15 +3412,15 @@ public class PlayerActivity extends Activity {
     /** Steps one frame while paused (seeking to the frame boundary). */
     private void frameStep(int direction) {
         if (!prepared) return;
-        if (videoView.isPlaying()) {
-            videoView.pause();
+        if (engPlaying()) {
+            engPause();
             updatePlayPauseIcon();
         }
-        int target = videoView.getCurrentPosition() + direction * frameStepMs();
-        int dur = videoView.getDuration();
+        int target = engPosition() + direction * frameStepMs();
+        int dur = engDuration();
         if (target < 0) target = 0;
         if (dur > 0 && target > dur) target = dur;
-        videoView.seekTo(target);
+        engSeekPlain(target);
         showDtIndicator(direction > 0 ? "+1 frame" : "−1 frame", target);
         scheduleHide();
     }
@@ -2502,6 +3504,37 @@ public class PlayerActivity extends Activity {
      * (dark/light glass circles) and control tinting. Called on
      * create and after every sheet toggle.
      */
+    /**
+     * Minimal player UI (3.1 clean pass): ON keeps only the filename
+     * pill + ⋮ menu (top), rewind/play/forward (centre) and the seek
+     * bar with lock + speed (bottom). Every hidden control remains
+     * reachable from the ⋮ menu. OFF restores the panel-settings
+     * visibility exactly.
+     */
+    private void applyMinimalUi() {
+        boolean min = AppSettings.minimalUi(this);
+        if (min) {
+            for (View v : minimalHiddenViews) {
+                if (v != null) v.setVisibility(View.GONE);
+            }
+            return;
+        }
+        for (View v : minimalHiddenViews) {
+            if (v != null) v.setVisibility(View.VISIBLE);
+        }
+        // Prev/next and background-play answer to their own panel
+        // settings as well — re-assert them.
+        int pnVis = AppSettings.playerBool(this, AppSettings.PS_SHOW_PREV_NEXT)
+                ? View.VISIBLE : View.GONE;
+        if (prevBtn != null) prevBtn.setVisibility(pnVis);
+        if (nextBtn != null) nextBtn.setVisibility(pnVis);
+        if (backgroundBtn != null) {
+            backgroundBtn.setVisibility(AppSettings.playerBool(this,
+                    AppSettings.PS_SHOW_BACKGROUND)
+                    ? View.VISIBLE : View.GONE);
+        }
+    }
+
     private void applyPlayerPanelSettings() {
         if (prevBtn == null || seekBar == null) return;
         boolean light = playerLightControls();
@@ -2512,6 +3545,7 @@ public class PlayerActivity extends Activity {
         nextBtn.setVisibility(pnVis);
         backgroundBtn.setVisibility(AppSettings.playerBool(this,
                 AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
+        applyMinimalUi();
 
         if (AppSettings.playerBool(this, AppSettings.PS_GLASS_SEEKBAR)) {
             seekRow.setBackgroundResource(light
@@ -2628,14 +3662,16 @@ public class PlayerActivity extends Activity {
     // ------------------------------------------------------------------
 
     private static int glassFillColor(boolean light, int intensity) {
-        int[] dark = {0x38000000, 0x59000000, 0x80000000};
-        int[] lightT = {0x40FFFFFF, 0x66FFFFFF, 0x8CFFFFFF};
+        // Lightened one notch at every level in the 3.1 clean pass:
+        // the chrome should read as a whisper over the video.
+        int[] dark = {0x26000000, 0x42000000, 0x66000000};
+        int[] lightT = {0x33FFFFFF, 0x52FFFFFF, 0x73FFFFFF};
         return (light ? lightT : dark)[intensity];
     }
 
     private static int glassStrokeColor(boolean light, int intensity) {
-        int[] dark = {0x2BFFFFFF, 0x40FFFFFF, 0x59FFFFFF};
-        int[] lightT = {0x24000000, 0x33000000, 0x4D000000};
+        int[] dark = {0x1FFFFFFF, 0x33FFFFFF, 0x4DFFFFFF};
+        int[] lightT = {0x1A000000, 0x29000000, 0x3D000000};
         return (light ? lightT : dark)[intensity];
     }
 
@@ -3220,6 +4256,34 @@ public class PlayerActivity extends Activity {
                 this::showSleepDialog);
         addActionRow(R.drawable.ic_info, "Media info", "",
                 this::showMediaInfo);
+        addToggleRow("Minimal player UI",
+                "Only the filename, menu, rewind/play/forward, seek bar, "
+                        + "lock and speed stay on screen — everything "
+                        + "else moves to the ⋮ menu",
+                () -> AppSettings.minimalUi(this),
+                on -> {
+                    AppSettings.setMinimalUi(this, on);
+                    applyMinimalUi();
+                },
+                true);
+        // VLC engine settings (3.1): hardware decoding shapes the
+        // next LibVLC instance; the audio delay exists only in VLC
+        // mode (no framework API), so its row does too.
+        addChoiceRow("Hardware decoding",
+                "VLC engine only — Auto: system default · On: prefer the "
+                        + "hardware decoder · Off: prefer software decoding",
+                AppSettings.HW_LABELS,
+                AppSettings.hwDecode(this),
+                idx -> {
+                    AppSettings.setHwDecode(this, idx);
+                    invalidateVlcEngine();
+                    buildSheetRows();
+                });
+        if (vlcMode) {
+            addActionRow(R.drawable.ic_audio_track, "Audio delay",
+                    formatDelay(AppSettings.audioDelayMs(this)),
+                    this::showAudioDelayDialog);
+        }
     }
 
     private void buildGesturesRows() {
@@ -3346,7 +4410,7 @@ public class PlayerActivity extends Activity {
         final String title = qIndex < qTitles.size() ? qTitles.get(qIndex) : "";
         final int vw = videoWidth;
         final int vh = videoHeight;
-        final int durMs = prepared && videoView != null ? videoView.getDuration() : 0;
+        final int durMs = prepared ? engDuration() : 0;
         new Thread(() -> {
             StringBuilder sb = new StringBuilder();
             String name = title;
@@ -3570,6 +4634,11 @@ public class PlayerActivity extends Activity {
         menu.getMenu().add(0, 8, 0, favCurrent ? "Remove from favorites" : "Add to favorites");
         menu.getMenu().add(0, 9, 0, "Frame step forward");
         menu.getMenu().add(0, 10, 0, "Frame step back");
+        // Menu homes for the top-bar buttons (3.1 clean pass): with
+        // Minimal UI on, these are the ONLY way to reach them.
+        menu.getMenu().add(0, 18, 0, "Audio track…");
+        menu.getMenu().add(0, 19, 0, "Subtitles…");
+        menu.getMenu().add(0, 20, 0, "Picture-in-picture");
         if (zoomScale > 1f) {
             menu.getMenu().add(0, 11, 0,
                     "Zoom (" + Math.round(zoomScale * 100f) + "%) — reset");
@@ -3577,6 +4646,18 @@ public class PlayerActivity extends Activity {
         menu.getMenu().add(0, 12, 0, "Play in background (audio only)");
         menu.getMenu().add(0, 13, 0, "Player settings…");
         menu.getMenu().add(0, 14, 0, "Media info");
+        if (!vlcMode) {
+            // Manual engine override (3.1): makes the VLC-only
+            // controls reachable for any file.
+            menu.getMenu().add(0, 15, 0, "Play with VLC engine");
+        }
+        menu.getMenu().add(0, 16, 0, "Equalizer");
+        // Popup (3.1): framework playback hands the session to the
+        // floating popup over the library; VLC playback uses the
+        // system picture-in-picture window instead (the vout cannot
+        // be re-parented into another activity's surface).
+        menu.getMenu().add(0, 17, 0, vlcMode
+                ? "Picture-in-picture" : "Popup player");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -3631,6 +4712,28 @@ public class PlayerActivity extends Activity {
                 case 14:
                     showMediaInfo();
                     return true;
+                case 15:
+                    switchToVlcEngine(engPosition());
+                    return true;
+                case 16:
+                    showEqualizerDialog();
+                    return true;
+                case 17:
+                    if (vlcMode) {
+                        enterPip();
+                    } else {
+                        startPopupHandoff();
+                    }
+                    return true;
+                case 18:
+                    showTrackPicker(true);
+                    return true;
+                case 19:
+                    showSubtitleMenu();
+                    return true;
+                case 20:
+                    enterPip();
+                    return true;
                 default:
                     return false;
             }
@@ -3656,6 +4759,14 @@ public class PlayerActivity extends Activity {
      */
     private void playInBackground() {
         if (!prepared || currentPath == null) return;
+        if (vlcMode) {
+            // VLC mode (3.1): the background service is framework-based
+            // and may not be able to play this file at all — instead the
+            // vout detaches and the VLC engine keeps the audio going in
+            // this activity; returning to VYRON re-attaches the video.
+            startVlcBackground();
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                 && checkSelfPermission(android.Manifest.permission
                         .POST_NOTIFICATIONS)
@@ -3674,6 +4785,17 @@ public class PlayerActivity extends Activity {
         finish();
     }
 
+    /** VLC-mode background play (3.1): detach the vout, keep audio. */
+    private void startVlcBackground() {
+        if (vlc == null) return;
+        savePosition();
+        vlc.detachViews();
+        vlcDetachedBg = true;
+        Toast.makeText(this, "Playing in background — reopen VYRON to watch",
+                Toast.LENGTH_LONG).show();
+        moveTaskToBack(true);
+    }
+
     /**
      * The shared handoff (2.6): captures the position and starts the
      * background service on the current queue. The caller pauses the
@@ -3681,7 +4803,7 @@ public class PlayerActivity extends Activity {
      */
     private boolean handOffToBackground() {
         if (bgHandedOff || !prepared || currentPath == null) return false;
-        int pos = videoView.getCurrentPosition();
+        int pos = engPosition();
         savePosition();
         PlaybackService.start(this, qPaths, qUris, qTitles, qIds,
                 qIndex, pos, currentSpeed);
@@ -3696,7 +4818,36 @@ public class PlayerActivity extends Activity {
      * Skipped for picture-in-picture, for our own file pickers, and
      * when the activity is finishing (Back) — those pause as before.
      */
+    /** Set while handing playback to the floating popup (3.1). */
+    private boolean popupHandoff = false;
+
+    /**
+     * Popup hand-off (3.1): deposit the session in PopupSession and
+     * finish back to the library, where MainActivity floats the same
+     * item in its popup window at this position. The background
+     * service hand-off must not fire for this exit.
+     */
+    private void startPopupHandoff() {
+        if (!prepared || currentPath == null) {
+            Toast.makeText(this, "Nothing is playing yet",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        savePosition();
+        long[] ids = new long[qIds.size()];
+        for (int i = 0; i < qIds.size(); i++) ids[i] = qIds.get(i);
+        PopupSession.set(new ArrayList<>(qPaths), new ArrayList<>(qUris),
+                new ArrayList<>(qTitles), ids, qIndex, engPosition(),
+                currentSpeed, engPlaying());
+        popupHandoff = true;
+        finish();
+    }
+
     private void tryAutoHandoff() {
+        // The background service is framework-based (3.1): in VLC mode
+        // it could not play the file, so auto-handoff does not apply.
+        if (vlcMode) return;
+        if (popupHandoff) return;
         if (bgHandedOff || internalNav || isFinishing()) return;
         if (!AppSettings.backgroundPlay(this)) return;
         if (!prepared || currentPath == null || videoView == null) return;
@@ -3712,10 +4863,10 @@ public class PlayerActivity extends Activity {
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
+        if (popupHandoff) return;
         // "Auto Picture-in-Picture" (2.9): leaving while playing
         // shrinks to PiP instead of handing off to background audio.
-        if (!bgHandedOff && prepared && videoView != null
-                && videoView.isPlaying()
+        if (!bgHandedOff && prepared && engPlaying()
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && AppSettings.playerBool(this, AppSettings.PS_AUTO_PIP)) {
             enterPip();
@@ -3731,6 +4882,11 @@ public class PlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         internalNav = false;
+        // VLC background play (3.1): returning re-attaches the vout.
+        if (vlcDetachedBg) {
+            vlcDetachedBg = false;
+            if (vlc != null) vlc.attachViews();
+        }
         // Centre glow (3.0): resume the pulse if the controls are up.
         if (overlay != null && overlay.getVisibility() == View.VISIBLE
                 && !locked) {
@@ -3768,7 +4924,7 @@ public class PlayerActivity extends Activity {
     /** Cycles the A-B loop state: set A → set B → clear. */
     private void handleAbLoop() {
         if (!prepared) return;
-        int pos = videoView.getCurrentPosition();
+        int pos = engPosition();
         if (abA < 0) {
             abA = pos;
             Toast.makeText(this, "A-B loop: A set at " + VideoItem.formatDuration(abA),
@@ -3854,11 +5010,11 @@ public class PlayerActivity extends Activity {
     }
 
     private void savePosition() {
-        if (!prepared || completed || videoView == null || currentPath == null) return;
+        if (!prepared || completed || currentPath == null) return;
         // "Save position on quit" (2.9): off = never write positions.
         if (!AppSettings.playerBool(this, AppSettings.PS_SAVE_POSITION)) return;
-        int pos = videoView.getCurrentPosition();
-        int dur = videoView.getDuration();
+        int pos = engPosition();
+        int dur = engDuration();
         if (pos > 0 && dur > 0 && pos < dur - 5000) {
             db.savePosition(currentPath, pos, dur);
         }
@@ -3871,7 +5027,778 @@ public class PlayerActivity extends Activity {
      * previous-sync-frame seek. Internal seeks (resume, A-B loop,
      * restarts) deliberately keep the plain VideoView seek.
      */
+    // ---------------------------------------------------------------
+    // Music mode (3.1): audio-only items swap the black video stage
+    // for a rotating vinyl disc with album art, title/artist from
+    // metadata, sidecar lyrics, and an equalizer (both engines).
+    // ---------------------------------------------------------------
+
+    private static final java.util.Set<String> AUDIO_EXTS =
+            new java.util.HashSet<>(java.util.Arrays.asList(
+                    "mp3", "flac", "ape", "m4a", "wav", "ogg", "opus",
+                    "aac", "wma", "mka", "amr", "aif", "aiff"));
+
+    private View musicPanel;
+    private VinylView vinylView;
+    private TextView musicTitle;
+    private TextView musicArtist;
+    private View lyricsPanel;
+    private android.widget.ScrollView lyricsScroll;
+    private LinearLayout lyricsLines;
+    private boolean currentIsAudio = false;
+    private ObjectAnimator vinylAnimator;
+    private android.media.audiofx.Equalizer fxEqualizer;
+
+    private static class LyricLine {
+        final long timeMs; // -1 = untimed (static text)
+        final String text;
+
+        LyricLine(long timeMs, String text) {
+            this.timeMs = timeMs;
+            this.text = text;
+        }
+    }
+
+    private List<LyricLine> lyricData;
+    private boolean lyricsFound = false;
+    private boolean lyricsTimed = false;
+    private int currentLyricIndex = -1;
+    private final List<TextView> lyricViews = new ArrayList<>();
+
+    private boolean isAudioName(String name) {
+        return AUDIO_EXTS.contains(UnsupportedPlayback.extensionOf(name));
+    }
+
+    /** Swaps the stage between the video surfaces and the vinyl UI. */
+    private void updateMusicUi() {
+        if (musicPanel == null) return;
+        if (currentIsAudio) {
+            musicPanel.setVisibility(View.VISIBLE);
+            videoView.setVisibility(View.GONE);
+            vlcSurface.setVisibility(View.GONE);
+        } else {
+            musicPanel.setVisibility(View.GONE);
+            hideLyricsPanel();
+            if (vlcMode) {
+                vlcSurface.setVisibility(View.VISIBLE);
+            } else {
+                videoView.setVisibility(View.VISIBLE);
+            }
+        }
+        syncVinylRotation();
+    }
+
+    private void syncVinylRotation() {
+        if (vinylView == null) return;
+        if (currentIsAudio && engPlaying()) {
+            if (vinylAnimator == null) {
+                vinylAnimator = ObjectAnimator.ofFloat(
+                        vinylView, "rotation", 0f, 360f);
+                vinylAnimator.setDuration(12000);
+                vinylAnimator.setRepeatCount(
+                        android.animation.ValueAnimator.INFINITE);
+                vinylAnimator.setInterpolator(
+                        new android.view.animation.LinearInterpolator());
+                vinylAnimator.start();
+            } else if (vinylAnimator.isPaused()) {
+                vinylAnimator.resume();
+            }
+        } else if (vinylAnimator != null && vinylAnimator.isRunning()) {
+            vinylAnimator.pause();
+        }
+    }
+
+    /**
+     * Per-item metadata pass (background): title/artist/album art for
+     * the vinyl UI, whether the file has a video track at all (the
+     * music-mode trigger for non-audio extensions), and the sidecar
+     * lyrics file.
+     */
+    private void fetchMusicMetadata(final int index) {
+        final String uriStr = qUris.get(index);
+        final String path = qPaths.get(index);
+        final String nameHint = path != null ? path : uriStr;
+        new Thread(() -> {
+            String mTitle = null;
+            String mArtist = null;
+            Bitmap art = null;
+            MediaMetadataRetriever r = new MediaMetadataRetriever();
+            try {
+                if (setRetrieverSource(r, uriStr, path)) {
+                    mTitle = r.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_TITLE);
+                    mArtist = r.extractMetadata(
+                            MediaMetadataRetriever.METADATA_KEY_ARTIST);
+                    byte[] pic = null;
+                    try {
+                        pic = r.getEmbeddedPicture();
+                    } catch (Exception ignored) {
+                    }
+                    if (pic != null) {
+                        art = BitmapFactory.decodeByteArray(pic, 0, pic.length);
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                try {
+                    r.release();
+                } catch (Exception ignored) {
+                }
+            }
+            boolean hasVideo = isAudioName(nameHint)
+                    ? false : extractorHasVideo(uriStr, path);
+            final List<LyricLine> lyrics = loadSidecarLyrics(path);
+            final String fTitle = mTitle;
+            final String fArtist = mArtist;
+            final Bitmap fArt = art;
+            final boolean fHasVideo = hasVideo;
+            handler.post(() -> {
+                if (index != qIndex || isFinishing() || isDestroyed()) {
+                    if (fArt != null) fArt.recycle();
+                    return;
+                }
+                if (!isAudioName(nameHint)) {
+                    currentIsAudio = !fHasVideo;
+                }
+                if (fTitle != null && !fTitle.trim().isEmpty()) {
+                    musicTitle.setText(fTitle.trim());
+                } else {
+                    musicTitle.setText(qTitles.get(index));
+                }
+                musicArtist.setText(fArtist != null ? fArtist.trim() : "");
+                vinylView.setArt(fArt);
+                lyricData = lyrics;
+                lyricsFound = lyrics != null;
+                lyricsTimed = lyrics != null && !lyrics.isEmpty()
+                        && lyrics.get(0).timeMs >= 0;
+                currentLyricIndex = -1;
+                buildLyricsViews();
+                updateMusicUi();
+            });
+        }, "vyron-music-meta").start();
+    }
+
+    /** True when the extractor finds a video track; true (assume
+     *  video) whenever the file cannot be probed. */
+    private boolean extractorHasVideo(String uriStr, String path) {
+        MediaExtractor ex = new MediaExtractor();
+        try {
+            boolean hasSource = false;
+            try {
+                if (uriStr != null && uriStr.startsWith("content://")) {
+                    ex.setDataSource(this, Uri.parse(uriStr), null);
+                    hasSource = true;
+                } else if (path != null && path.startsWith("content://")) {
+                    ex.setDataSource(this, Uri.parse(path), null);
+                    hasSource = true;
+                } else if (path != null) {
+                    ex.setDataSource(path);
+                    hasSource = true;
+                } else if (uriStr != null) {
+                    ex.setDataSource(uriStr);
+                    hasSource = true;
+                }
+            } catch (Exception ignored) {
+            }
+            if (!hasSource) return true;
+            for (int i = 0; i < ex.getTrackCount(); i++) {
+                MediaFormat fmt = ex.getTrackFormat(i);
+                String m = fmt.containsKey(MediaFormat.KEY_MIME)
+                        ? fmt.getString(MediaFormat.KEY_MIME) : null;
+                if (m != null && m.startsWith("video/")) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return true;
+        } finally {
+            try {
+                ex.release();
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Lyrics: a .lrc (or .txt) file with the audio file's base name
+    // in the same folder. Timed lines highlight + auto-scroll with
+    // playback; untimed text shows statically. No file → the panel
+    // says so honestly.
+    // ---------------------------------------------------------------
+
+    private List<LyricLine> loadSidecarLyrics(String mediaPath) {
+        if (mediaPath == null || mediaPath.startsWith("content://")
+                || mediaPath.contains("://")) {
+            return null;
+        }
+        java.io.File media = new java.io.File(mediaPath);
+        java.io.File dir = media.getParentFile();
+        if (dir == null) return null;
+        String base = media.getName();
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        java.io.File lrc = null;
+        java.io.File[] files = dir.listFiles();
+        if (files != null) {
+            for (java.io.File f : files) {
+                String n = f.getName();
+                if (n.equalsIgnoreCase(base + ".lrc")) {
+                    lrc = f;
+                    break;
+                }
+                if (n.equalsIgnoreCase(base + ".txt") && lrc == null) {
+                    lrc = f;
+                }
+            }
+        }
+        if (lrc == null || !lrc.isFile()) return null;
+        String text;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(lrc);
+            java.io.ByteArrayOutputStream out =
+                    new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > 512 * 1024) break;
+                out.write(buf, 0, n);
+            }
+            in.close();
+            text = new String(out.toByteArray(), "UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+        List<LyricLine> timed = new ArrayList<>();
+        List<LyricLine> plain = new ArrayList<>();
+        java.util.regex.Pattern tag = java.util.regex.Pattern.compile(
+                "\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\]");
+        for (String rawLine : text.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) continue;
+            java.util.regex.Matcher m = tag.matcher(line);
+            List<Long> times = new ArrayList<>();
+            int lastEnd = 0;
+            while (m.find()) {
+                long t = Long.parseLong(m.group(1)) * 60000
+                        + Long.parseLong(m.group(2)) * 1000;
+                if (m.group(3) != null) {
+                    String frac = m.group(3);
+                    long f = Long.parseLong(frac);
+                    t += frac.length() == 1 ? f * 100
+                            : frac.length() == 2 ? f * 10 : f;
+                }
+                times.add(t);
+                lastEnd = m.end();
+            }
+            String lyricText = times.isEmpty() ? line
+                    : line.substring(lastEnd).trim();
+            if (!times.isEmpty()) {
+                for (long t : times) timed.add(new LyricLine(t, lyricText));
+            } else if (!line.startsWith("[") || !line.contains("]")) {
+                // Skip LRC metadata tags like [ti:...], [ar:...].
+                plain.add(new LyricLine(-1, line));
+            } else if (line.indexOf(']') < line.length() - 1
+                    && !line.startsWith("[ti:") && !line.startsWith("[ar:")
+                    && !line.startsWith("[al:") && !line.startsWith("[by:")) {
+                plain.add(new LyricLine(-1,
+                        line.substring(line.indexOf(']') + 1).trim()));
+            }
+        }
+        if (!timed.isEmpty()) {
+            timed.sort((a, b) -> Long.compare(a.timeMs, b.timeMs));
+            return timed;
+        }
+        return plain.isEmpty() ? null : plain;
+    }
+
+    private void buildLyricsViews() {
+        if (lyricsLines == null) return;
+        lyricsLines.removeAllViews();
+        lyricViews.clear();
+        if (!lyricsFound || lyricData == null) {
+            TextView tv = new TextView(this);
+            tv.setText("No lyrics file found.\n\nPlace a .lrc file with "
+                    + "the same name as the song in the same folder, "
+                    + "and it will show here — highlighted and scrolling "
+                    + "with the music when it has timestamps.");
+            tv.setTextColor(0xFFB8B0CC);
+            tv.setTextSize(15);
+            lyricsLines.addView(tv);
+            return;
+        }
+        for (LyricLine line : lyricData) {
+            TextView tv = new TextView(this);
+            tv.setText(line.text);
+            tv.setTextColor(0xFFB8B0CC);
+            tv.setTextSize(15);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(0, 6, 0, 6);
+            lyricsLines.addView(tv);
+            lyricViews.add(tv);
+        }
+    }
+
+    private void toggleLyricsPanel() {
+        if (lyricsPanel.getVisibility() == View.VISIBLE) {
+            hideLyricsPanel();
+        } else {
+            lyricsPanel.setVisibility(View.VISIBLE);
+            currentLyricIndex = -1;
+            updateLyricHighlight(engPosition());
+            fadeInControls();
+            scheduleHide();
+        }
+    }
+
+    private void hideLyricsPanel() {
+        if (lyricsPanel != null) lyricsPanel.setVisibility(View.GONE);
+    }
+
+    /** Highlights the current timed line and scrolls it into view. */
+    private void updateLyricHighlight(int posMs) {
+        if (!lyricsTimed || lyricData == null
+                || lyricsPanel.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        int idx = -1;
+        for (int i = 0; i < lyricData.size(); i++) {
+            if (lyricData.get(i).timeMs <= posMs) {
+                idx = i;
+            } else {
+                break;
+            }
+        }
+        if (idx == currentLyricIndex || idx < 0
+                || idx >= lyricViews.size()) {
+            return;
+        }
+        if (currentLyricIndex >= 0
+                && currentLyricIndex < lyricViews.size()) {
+            TextView old = lyricViews.get(currentLyricIndex);
+            old.setTextColor(0xFFB8B0CC);
+            old.setTextSize(15);
+            old.setTypeface(null, Typeface.NORMAL);
+        }
+        currentLyricIndex = idx;
+        TextView cur = lyricViews.get(idx);
+        cur.setTextColor(0xFFFFFFFF);
+        cur.setTextSize(17);
+        cur.setTypeface(null, Typeface.BOLD);
+        lyricsScroll.smoothScrollTo(0, Math.max(0, cur.getTop() - 240));
+    }
+
+    // ---------------------------------------------------------------
+    // Equalizer (3.1): one panel, two backends — the framework
+    // audiofx Equalizer on the MediaPlayer's audio session, and
+    // LibVLC's own Equalizer in VLC mode. Settings persist per-app.
+    // ---------------------------------------------------------------
+
+    private void setupFxEqualizer(MediaPlayer mp) {
+        releaseFxEqualizer();
+        try {
+            fxEqualizer = new android.media.audiofx.Equalizer(
+                    0, mp.getAudioSessionId());
+            applyEqToFramework();
+        } catch (Exception e) {
+            fxEqualizer = null;
+        }
+    }
+
+    private void releaseFxEqualizer() {
+        if (fxEqualizer != null) {
+            try {
+                fxEqualizer.release();
+            } catch (Exception ignored) {
+            }
+            fxEqualizer = null;
+        }
+    }
+
+    private void applyEqToFramework() {
+        if (fxEqualizer == null) return;
+        try {
+            boolean on = AppSettings.eqEnabled(this);
+            fxEqualizer.setEnabled(on);
+            if (on) {
+                float[] bands = AppSettings.eqBandsDb(this);
+                short[] range = fxEqualizer.getBandLevelRange();
+                int n = Math.min(fxEqualizer.getNumberOfBands(), bands.length);
+                for (int i = 0; i < n; i++) {
+                    short mb = (short) Math.max(range[0], Math.min(range[1],
+                            Math.round(bands[i] * 100)));
+                    fxEqualizer.setBandLevel((short) i, mb);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void applyEqToVlc() {
+        if (vlc != null) {
+            vlc.applyEqualizer(AppSettings.eqBandsDb(this),
+                    AppSettings.eqEnabled(this));
+        }
+    }
+
+    private void showEqualizerDialog() {
+        final boolean vlcEq = vlcMode;
+        final int bandCount;
+        final float minDb;
+        final float maxDb;
+        if (vlcEq) {
+            bandCount = VlcEngine.eqBandCount();
+            minDb = -20f;
+            maxDb = 20f;
+        } else if (fxEqualizer != null) {
+            try {
+                bandCount = fxEqualizer.getNumberOfBands();
+                short[] range = fxEqualizer.getBandLevelRange();
+                minDb = range[0] / 100f;
+                maxDb = range[1] / 100f;
+            } catch (Exception e) {
+                Toast.makeText(this, "Equalizer unavailable",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+        } else {
+            Toast.makeText(this, "Equalizer unavailable for this playback",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (bandCount <= 0) {
+            Toast.makeText(this, "Equalizer unavailable",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad / 2, pad, 0);
+
+        final android.widget.CheckBox enableBox = new android.widget.CheckBox(this);
+        enableBox.setText("Enable equalizer");
+        enableBox.setChecked(AppSettings.eqEnabled(this));
+        root.addView(enableBox);
+
+        final Button presetBtn = new Button(this);
+        int preset = AppSettings.eqPreset(this);
+        String presetName = "Custom";
+        if (preset >= 0) {
+            String n = vlcEq ? VlcEngine.eqPresetName(preset)
+                    : (fxEqualizer != null ? safeFxPresetName(preset) : null);
+            if (n != null) presetName = n;
+        }
+        presetBtn.setText("Preset: " + presetName);
+        root.addView(presetBtn);
+
+        final float[] bands = AppSettings.eqBandsDb(this);
+        final List<SeekBar> sliders = new ArrayList<>();
+        final List<TextView> valueLabels = new ArrayList<>();
+        for (int i = 0; i < bandCount; i++) {
+            final int band = i;
+            TextView label = new TextView(this);
+            float freq = vlcEq ? VlcEngine.eqBandFrequency(i)
+                    : safeFxCenterFreq(i);
+            label.setText(formatEqFreq(freq));
+            label.setTextSize(12);
+            root.addView(label);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            SeekBar slider = new SeekBar(this);
+            slider.setMax(Math.round((maxDb - minDb) * 10));
+            float db = Math.max(minDb, Math.min(maxDb,
+                    band < bands.length ? bands[band] : 0f));
+            slider.setProgress(Math.round((db - minDb) * 10));
+            row.addView(slider, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView value = new TextView(this);
+            value.setText(formatDb(db));
+            value.setMinWidth((int) (56 * getResources()
+                    .getDisplayMetrics().density));
+            value.setGravity(Gravity.END);
+            row.addView(value);
+            root.addView(row);
+            sliders.add(slider);
+            valueLabels.add(value);
+            slider.setOnSeekBarChangeListener(
+                    new SeekBar.OnSeekBarChangeListener() {
+                        @Override
+                        public void onProgressChanged(SeekBar sb, int p,
+                                                      boolean fromUser) {
+                            if (!fromUser) return;
+                            float newDb = minDb + p / 10f;
+                            float[] cur = AppSettings.eqBandsDb(
+                                    PlayerActivity.this);
+                            if (band < cur.length) cur[band] = newDb;
+                            AppSettings.setEqBandsDb(PlayerActivity.this, cur);
+                            AppSettings.setEqPreset(PlayerActivity.this, -1);
+                            AppSettings.setEqEnabled(PlayerActivity.this, true);
+                            enableBox.setChecked(true);
+                            valueLabels.get(band).setText(formatDb(newDb));
+                            if (vlcEq) {
+                                applyEqToVlc();
+                            } else {
+                                applyEqToFramework();
+                            }
+                        }
+
+                        @Override
+                        public void onStartTrackingTouch(SeekBar sb) {
+                        }
+
+                        @Override
+                        public void onStopTrackingTouch(SeekBar sb) {
+                        }
+                    });
+        }
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Equalizer" + (vlcEq ? " (VLC engine)" : ""))
+                .setView(root)
+                .setNegativeButton("Close", null)
+                .create();
+        enableBox.setOnCheckedChangeListener((button, checked) -> {
+            AppSettings.setEqEnabled(this, checked);
+            if (vlcEq) {
+                applyEqToVlc();
+            } else {
+                applyEqToFramework();
+            }
+        });
+        presetBtn.setOnClickListener(v -> {
+            int count = vlcEq ? VlcEngine.eqPresetCount()
+                    : safeFxPresetCount();
+            if (count <= 0) {
+                Toast.makeText(this, "No presets available",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String[] names = new String[count];
+            for (int i = 0; i < count; i++) {
+                names[i] = vlcEq ? VlcEngine.eqPresetName(i)
+                        : safeFxPresetName(i);
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Equalizer preset")
+                    .setItems(names, (d, which) -> {
+                        applyEqPreset(which, vlcEq);
+                        dialog.dismiss();
+                        showEqualizerDialog(); // rebuild with new values
+                    })
+                    .show();
+        });
+        dialog.show();
+        scheduleHide();
+    }
+
+    private void applyEqPreset(int which, boolean vlcEq) {
+        AppSettings.setEqPreset(this, which);
+        AppSettings.setEqEnabled(this, true);
+        if (vlcEq) {
+            float[] presetBands = VlcEngine.eqPresetBands(which);
+            if (presetBands != null) {
+                float[] cur = AppSettings.eqBandsDb(this);
+                for (int i = 0; i < Math.min(cur.length, presetBands.length); i++) {
+                    cur[i] = presetBands[i];
+                }
+                AppSettings.setEqBandsDb(this, cur);
+            }
+            applyEqToVlc();
+        } else if (fxEqualizer != null) {
+            try {
+                fxEqualizer.usePreset((short) which);
+                float[] cur = AppSettings.eqBandsDb(this);
+                int n = Math.min(cur.length, fxEqualizer.getNumberOfBands());
+                for (int i = 0; i < n; i++) {
+                    cur[i] = fxEqualizer.getBandLevel((short) i) / 100f;
+                }
+                AppSettings.setEqBandsDb(this, cur);
+                fxEqualizer.setEnabled(true);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private String safeFxPresetName(int index) {
+        try {
+            return fxEqualizer != null ? fxEqualizer.getPresetName((short) index)
+                    : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private int safeFxPresetCount() {
+        try {
+            return fxEqualizer != null ? fxEqualizer.getNumberOfPresets() : 0;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private float safeFxCenterFreq(int band) {
+        try {
+            return fxEqualizer != null
+                    ? fxEqualizer.getCenterFreq((short) band) / 1000f : 0f;
+        } catch (Exception e) {
+            return 0f;
+        }
+    }
+
+    private static String formatEqFreq(float hz) {
+        if (hz <= 0) return "Band";
+        if (hz >= 1000) {
+            return String.format(java.util.Locale.US, "%.1f kHz", hz / 1000f);
+        }
+        return String.format(java.util.Locale.US, "%d Hz", Math.round(hz));
+    }
+
+    private static String formatDb(float db) {
+        return String.format(java.util.Locale.US, "%+.1f dB", db);
+    }
+
+    // ---------------------------------------------------------------
+    // Seekbar thumbnail preview (3.1). Frames come from a
+    // MediaMetadataRetriever on a background thread, throttled to one
+    // fetch per >500ms of scrub movement; stale results are dropped
+    // by generation. If extraction fails for a file, the bubble just
+    // never appears for that item — no error, no placeholder.
+    // ---------------------------------------------------------------
+
+    private void updateScrubPreview(int progressMs) {
+        if (scrubPreview == null || !scrubPreviewOk) return;
+        scrubTime.setText(VideoItem.formatDuration(progressMs));
+        // Slide the bubble along with the thumb.
+        scrubPreview.post(() -> {
+            if (scrubPreview == null || seekBar == null) return;
+            View root = (View) scrubPreview.getParent();
+            if (root == null) return;
+            int[] sbLoc = new int[2];
+            int[] rootLoc = new int[2];
+            seekBar.getLocationOnScreen(sbLoc);
+            root.getLocationOnScreen(rootLoc);
+            int padL = seekBar.getPaddingLeft();
+            int padR = seekBar.getPaddingRight();
+            int trackW = Math.max(1, seekBar.getWidth() - padL - padR);
+            int max = Math.max(1, seekBar.getMax());
+            float frac = Math.min(1f, Math.max(0f, progressMs / (float) max));
+            int thumbX = sbLoc[0] - rootLoc[0] + padL
+                    + Math.round(frac * trackW);
+            int bubbleW = scrubPreview.getWidth();
+            int x = thumbX - bubbleW / 2;
+            x = Math.max(0, Math.min(x, Math.max(0, root.getWidth() - bubbleW)));
+            scrubPreview.setX(x);
+        });
+        if (Math.abs(progressMs - lastScrubFetchMs) > 500) {
+            requestScrubFrame(progressMs);
+        }
+    }
+
+    private void requestScrubFrame(final int progressMs) {
+        if (scrubFetching || !scrubPreviewOk) return;
+        if (qIndex < 0 || qIndex >= qUris.size()) return;
+        scrubFetching = true;
+        lastScrubFetchMs = progressMs;
+        final int gen = ++scrubFetchGen;
+        final String uriStr = qUris.get(qIndex);
+        final String path = currentPath;
+        new Thread(() -> {
+            Bitmap result = null;
+            synchronized (scrubLock) {
+                try {
+                    if (scrubRetriever == null
+                            || !uriStr.equals(scrubRetrieverFor)) {
+                        if (scrubRetriever != null) {
+                            try {
+                                scrubRetriever.release();
+                            } catch (Exception ignored) {
+                            }
+                            scrubRetriever = null;
+                        }
+                        MediaMetadataRetriever r =
+                                new MediaMetadataRetriever();
+                        if (setRetrieverSource(r, uriStr, path)) {
+                            scrubRetriever = r;
+                            scrubRetrieverFor = uriStr;
+                        } else {
+                            try {
+                                r.release();
+                            } catch (Exception ignored) {
+                            }
+                        }
+                    }
+                    if (scrubRetriever != null) {
+                        Bitmap raw = scrubRetriever.getFrameAtTime(
+                                progressMs * 1000L,
+                                MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                        if (raw != null && raw.getWidth() > 0) {
+                            int w = 240;
+                            int h = Math.max(1, Math.round(
+                                    raw.getHeight() * (w / (float) raw.getWidth())));
+                            result = Bitmap.createScaledBitmap(raw, w, h, true);
+                            if (result != raw) raw.recycle();
+                        }
+                    }
+                } catch (Exception e) {
+                    result = null;
+                }
+            }
+            final Bitmap bmp = result;
+            handler.post(() -> {
+                scrubFetching = false;
+                if (gen != scrubFetchGen) {
+                    if (bmp != null) bmp.recycle();
+                    return;
+                }
+                if (bmp == null) {
+                    // Extraction failed for this file: no bubble.
+                    scrubPreviewOk = false;
+                    if (scrubPreview != null) {
+                        scrubPreview.setVisibility(View.GONE);
+                    }
+                    return;
+                }
+                if (!scrubbing) {
+                    bmp.recycle();
+                    return;
+                }
+                scrubThumb.setImageBitmap(bmp);
+                scrubPreview.setVisibility(View.VISIBLE);
+            });
+        }, "vyron-scrub").start();
+    }
+
+    private void hideScrubPreview() {
+        scrubFetchGen++; // invalidate any in-flight fetch
+        if (scrubPreview != null) scrubPreview.setVisibility(View.GONE);
+    }
+
+    /** Releases the scrub retriever and resets per-item state. */
+    private void releaseScrubRetriever() {
+        scrubFetchGen++;
+        scrubPreviewOk = true;
+        lastScrubFetchMs = -100000;
+        synchronized (scrubLock) {
+            if (scrubRetriever != null) {
+                try {
+                    scrubRetriever.release();
+                } catch (Exception ignored) {
+                }
+                scrubRetriever = null;
+            }
+            scrubRetrieverFor = null;
+        }
+        if (scrubPreview != null) scrubPreview.setVisibility(View.GONE);
+    }
+
     private void seekToPos(int targetMs) {
+        if (vlcMode) {
+            if (vlc != null) vlc.setTime(targetMs);
+            return;
+        }
         if (videoView == null) return;
         if (mediaPlayer != null && prepared
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -3893,8 +5820,7 @@ public class PlayerActivity extends Activity {
      * system timeout applies, as in the reference player).
      */
     private void updateScreenOnFlag() {
-        if (videoView == null) return;
-        boolean keep = videoView.isPlaying()
+        boolean keep = engPlaying()
                 || (prepared && AppSettings.playerBool(this,
                         AppSettings.PS_KEEP_SCREEN_PAUSED));
         if (keep) {
@@ -3906,8 +5832,8 @@ public class PlayerActivity extends Activity {
 
     private void togglePlayPause() {
         if (!prepared) return;
-        if (videoView.isPlaying()) {
-            videoView.pause();
+        if (engPlaying()) {
+            engPause();
             savePosition();
             fadeInControls();
             handler.removeCallbacks(hideRunnable);
@@ -3915,9 +5841,9 @@ public class PlayerActivity extends Activity {
             if (completed) {
                 completed = false;
                 db.setCompleted(currentPath, false);
-                videoView.seekTo(0);
+                engSeekPlain(0);
             }
-            videoView.start();
+            engStart();
             scheduleHide();
         }
         updatePlayPauseIcon();
@@ -3925,18 +5851,19 @@ public class PlayerActivity extends Activity {
     }
 
     private void updatePlayPauseIcon() {
-        boolean playing = videoView != null && videoView.isPlaying();
+        boolean playing = engPlaying();
         int icon = playing
                 ? android.R.drawable.ic_media_pause
                 : android.R.drawable.ic_media_play;
         playPauseBtn.setImageResource(icon);
         playCenterBtn.setImageResource(icon);
+        syncVinylRotation();
     }
 
     private void seekBy(int deltaMs) {
         if (!prepared) return;
-        int target = videoView.getCurrentPosition() + deltaMs;
-        int dur = videoView.getDuration();
+        int target = engPosition() + deltaMs;
+        int dur = engDuration();
         if (target < 0) target = 0;
         if (dur > 0 && target > dur) target = dur;
         seekToPos(target);
@@ -3963,6 +5890,10 @@ public class PlayerActivity extends Activity {
         // keeps showing the user's chosen base speed.
         float s = boosting ? 2.0f : currentSpeed;
         speedBtn.setText(trimSpeed(currentSpeed) + "×");
+        if (vlcMode) {
+            if (vlc != null) vlc.setRate(s);
+            return;
+        }
         try {
             if (mediaPlayer != null) {
                 mediaPlayer.setPlaybackParams(new PlaybackParams().setSpeed(s));
@@ -4066,7 +5997,12 @@ public class PlayerActivity extends Activity {
             // Entering picture-in-picture: keep playing.
             return;
         }
-        if (videoView != null && videoView.isPlaying()) {
+        if (vlcMode) {
+            // VLC background play keeps the audio going by design.
+            if (!vlcDetachedBg && vlc != null && vlc.isPlaying()) {
+                vlc.pause();
+            }
+        } else if (videoView != null && videoView.isPlaying()) {
             videoView.pause();
         }
         updatePlayPauseIcon();
@@ -4088,6 +6024,16 @@ public class PlayerActivity extends Activity {
         handler.removeCallbacks(hideDtRunnable);
         if (singleTapRunnable != null) {
             handler.removeCallbacks(singleTapRunnable);
+        }
+        if (vlc != null) {
+            vlc.release();
+            vlc = null;
+        }
+        releaseScrubRetriever();
+        releaseFxEqualizer();
+        if (vinylAnimator != null) {
+            vinylAnimator.cancel();
+            vinylAnimator = null;
         }
         if (db != null) db.close();
         super.onDestroy();

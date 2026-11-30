@@ -155,6 +155,12 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/btn_sel_all"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="All" />
+
+        <Button
             android:id="@+id/btn_sel_more"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -226,11 +232,132 @@
             android:layout_height="match_parent"
             android:visibility="gone">
 
-            <ListView
-                android:id="@+id/folder_list"
+            <LinearLayout
+                android:id="@+id/folder_browse"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:dividerHeight="1dp" />
+                android:orientation="vertical">
+
+                <!-- Smart collections (3.1): computed from the same
+                     MediaStore scan as the folder list below. -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="14dp"
+                    android:text="Smart collections"
+                    android:textColor="?attr/vyronTextPrimary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/collection_recent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Recently added"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/collection_recent_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/collection_large"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Large files (over 500 MB)"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/collection_large_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/collection_dup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/glass_card_sm"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Duplicates"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/collection_dup_count"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="16dp"
+                    android:layout_marginTop="16dp"
+                    android:text="Folders"
+                    android:textColor="?attr/vyronTextPrimary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <ListView
+                    android:id="@+id/folder_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_weight="1"
+                    android:dividerHeight="1dp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/folder_detail"
@@ -505,6 +632,52 @@
             </LinearLayout>
         </FrameLayout>
 
+        <!-- ============ MUSIC (3.1) ============ -->
+        <LinearLayout
+            android:id="@+id/tab_music"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/music_search"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="12dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/search_bg"
+                android:hint="Search music"
+                android:maxLines="1"
+                android:paddingStart="14dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="10dp"
+                android:singleLine="true"
+                android:textColor="?attr/vyronTextPrimary"
+                android:textSize="14sp" />
+
+            <ListView
+                android:id="@+id/music_list"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="6dp"
+                android:layout_weight="1"
+                android:dividerHeight="1dp" />
+
+            <TextView
+                android:id="@+id/music_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="24dp"
+                android:text="No music found on this device."
+                android:textColor="?attr/vyronTextSecondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
         <!-- ============ NETWORK ============ -->
         <LinearLayout
             android:id="@+id/tab_network"
@@ -551,6 +724,48 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:text="No servers saved yet. Add one to browse an FTP, WebDAV or Jellyfin server."
+                android:textColor="?attr/vyronTextSecondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <!-- SMB shares (3.1): browsed and played by the VLC
+                 engine, which carries the SMB client. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="SMB shares (VLC engine)"
+                    android:textColor="?attr/vyronTextPrimary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_add_smb"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="+ Add SMB" />
+            </LinearLayout>
+
+            <ListView
+                android:id="@+id/smb_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:dividerHeight="1dp" />
+
+            <TextView
+                android:id="@+id/smb_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="No SMB shares saved. Add one to browse a Windows share or NAS."
                 android:textColor="?attr/vyronTextSecondary"
                 android:textSize="14sp"
                 android:visibility="gone" />
@@ -1196,6 +1411,17 @@
             android:textSize="13sp" />
 
         <TextView
+            android:id="@+id/nav_music"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:paddingTop="7dp"
+            android:paddingBottom="7dp"
+            android:text="Music"
+            android:textSize="13sp" />
+
+        <TextView
             android:id="@+id/nav_settings"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -1207,6 +1433,65 @@
             android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>
+    <!-- Floating popup player (3.1): the handed-off playback session
+         in a small draggable window over the library. -->
+    <LinearLayout
+        android:id="@+id/popup_window"
+        android:layout_width="196dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="92dp"
+        android:background="@drawable/glass_card_sm"
+        android:orientation="vertical"
+        android:padding="6dp"
+        android:visibility="gone">
+
+        <SurfaceView
+            android:id="@+id/popup_surface"
+            android:layout_width="match_parent"
+            android:layout_height="104dp"
+            android:background="@android:color/black" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_popup_play"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="40dp"
+                android:text="⏸" />
+
+            <TextView
+                android:id="@+id/popup_title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/vyronTextPrimary"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btn_popup_expand"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="40dp"
+                android:text="⤢" />
+
+            <Button
+                android:id="@+id/btn_popup_close"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="40dp"
+                android:text="✕" />
+        </LinearLayout>
+    </LinearLayout>
+
     <!-- Season effects overlay (2.6): snow / embers above the library
          UI. Drawn by SeasonOverlay; never intercepts touches and the
          animation stops while the activity is paused. -->

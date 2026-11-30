@@ -258,8 +258,12 @@ public class PlaybackService extends Service {
         player.setOnCompletionListener(mp -> onTrackCompleted());
         player.setOnErrorListener((mp, what, extra) -> {
             // A stream that fails in the background: say so out loud
-            // (2.6) instead of dying silently, then stop.
-            failPlayback("playback error " + what + "/" + extra);
+            // (2.6) instead of dying silently, then stop. The toast
+            // carries the friendly 3.1 explanation — a service cannot
+            // show the players' fallback dialog.
+            failPlayback("playback error " + what + "/" + extra,
+                    UnsupportedPlayback.TITLE + " — "
+                            + UnsupportedPlayback.EXPLANATION);
             return true;
         });
     }
@@ -363,9 +367,14 @@ public class PlaybackService extends Service {
      * with a toast instead of vanishing silently, then stop.
      */
     private void failPlayback(String reason) {
+        failPlayback(reason, null);
+    }
+
+    private void failPlayback(String reason, String toastText) {
         String title = session != null ? session.title() : null;
         lastError = reason;
-        final String message = "Background play stopped"
+        final String message = toastText != null ? toastText
+                : "Background play stopped"
                 + (title != null ? " — " + title : "")
                 + " (" + reason + ")";
         handler.post(() -> {

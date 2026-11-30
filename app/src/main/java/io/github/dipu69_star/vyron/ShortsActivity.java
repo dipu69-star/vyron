@@ -153,11 +153,38 @@ public class ShortsActivity extends Activity {
             videoView.seekTo(0);
             videoView.start();
         });
-        videoView.setOnErrorListener((mp, what, extra) -> false);
+        videoView.setOnErrorListener((mp, what, extra) -> {
+            // Consume the error (3.1) so the system never shows its raw
+            // "Can't play this video." dialog; toast + skip instead.
+            onPlaybackError();
+            return true;
+        });
 
         handler.post(tickRunnable);
         handler.postDelayed(saveRunnable, 5000);
         loadItem(qIndex, 0);
+    }
+
+    /**
+     * Playback failed (3.1): the error is consumed so the system never
+     * shows its raw dialog; Shorts stays framework-only, so the file is
+     * explained with a toast and playback skips to the next short —
+     * or leaves gracefully when there is none.
+     */
+    private void onPlaybackError() {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            videoView.stopPlayback();
+        } catch (Exception ignored) {
+        }
+        Toast.makeText(this, UnsupportedPlayback.TITLE + " — "
+                        + UnsupportedPlayback.EXPLANATION,
+                Toast.LENGTH_LONG).show();
+        if (qIndex + 1 < qPaths.size()) {
+            loadItem(qIndex + 1, +1);
+        } else {
+            finish();
+        }
     }
 
     // ------------------------------------------------------------------

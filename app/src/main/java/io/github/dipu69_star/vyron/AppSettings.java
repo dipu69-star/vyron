@@ -340,6 +340,81 @@ public final class AppSettings {
         prefs(c).edit().putBoolean(KEY_TAB_NETWORK, show).apply();
     }
 
+    private static final String KEY_TAB_MUSIC = "tab_music";
+
+    public static boolean showMusicTab(Context c) {
+        return prefs(c).getBoolean(KEY_TAB_MUSIC, true);
+    }
+
+    public static void setShowMusicTab(Context c, boolean show) {
+        prefs(c).edit().putBoolean(KEY_TAB_MUSIC, show).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Minimal player UI (3.1): when ON, the player chrome shrinks to
+    // the filename pill + ⋮ menu, rewind/play/forward, and the seek
+    // bar with lock + speed. Everything else stays in the ⋮ menu.
+    // ------------------------------------------------------------------
+
+    public static boolean minimalUi(Context c) {
+        return prefs(c).getBoolean("minimal_ui", false);
+    }
+
+    public static void setMinimalUi(Context c, boolean on) {
+        prefs(c).edit().putBoolean("minimal_ui", on).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Equalizer (3.1): one per-app setting shared by both engines.
+    // Band gains are stored as dB×10 in a comma list (up to 10 bands);
+    // each engine clamps to its own band count and range. Preset -1
+    // means "custom" (the stored band values rule).
+    // ------------------------------------------------------------------
+
+    public static final int EQ_MAX_BANDS = 10;
+
+    public static boolean eqEnabled(Context c) {
+        return prefs(c).getBoolean("eq_enabled", false);
+    }
+
+    public static void setEqEnabled(Context c, boolean on) {
+        prefs(c).edit().putBoolean("eq_enabled", on).apply();
+    }
+
+    public static int eqPreset(Context c) {
+        return prefs(c).getInt("eq_preset", -1);
+    }
+
+    public static void setEqPreset(Context c, int preset) {
+        prefs(c).edit().putInt("eq_preset", preset).apply();
+    }
+
+    /** All stored band gains in dB (length EQ_MAX_BANDS, 0-filled). */
+    public static float[] eqBandsDb(Context c) {
+        float[] out = new float[EQ_MAX_BANDS];
+        String raw = prefs(c).getString("eq_bands", "");
+        if (raw != null && !raw.isEmpty()) {
+            String[] parts = raw.split(",");
+            for (int i = 0; i < Math.min(parts.length, EQ_MAX_BANDS); i++) {
+                try {
+                    out[i] = Integer.parseInt(parts[i].trim()) / 10f;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void setEqBandsDb(Context c, float[] bandsDb) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < EQ_MAX_BANDS; i++) {
+            if (i > 0) sb.append(',');
+            float db = bandsDb != null && i < bandsDb.length ? bandsDb[i] : 0f;
+            sb.append(Math.round(db * 10));
+        }
+        prefs(c).edit().putString("eq_bands", sb.toString()).apply();
+    }
+
     // ------------------------------------------------------------------
     // Background play (2.6): when ON (the default), leaving the
     // player while a video is playing hands playback over to the
@@ -613,5 +688,119 @@ public final class AppSettings {
             prefs(c).edit().putString(KEY_DEVICE_ID, id).apply();
         }
         return id;
+    }
+
+    // ------------------------------------------------------------------
+    // VLC engine (3.1): hardware-decoding preference for LibVLC
+    // instance creation, and the per-app audio delay applied to the
+    // VLC engine (the framework MediaPlayer has no delay API).
+    // ------------------------------------------------------------------
+
+    private static final String KEY_HW_DECODE = "hw_decode";     // int
+    private static final String KEY_AUDIO_DELAY = "audio_delay_ms"; // int ms
+
+    public static final int HW_AUTO = 0;
+    public static final int HW_ON = 1;
+    public static final int HW_OFF = 2;
+    public static final String[] HW_LABELS = {"Auto", "On", "Off"};
+
+    public static final int AUDIO_DELAY_MAX_MS = 2000;
+
+    public static int hwDecode(Context c) {
+        int v = prefs(c).getInt(KEY_HW_DECODE, HW_AUTO);
+        return v >= HW_AUTO && v <= HW_OFF ? v : HW_AUTO;
+    }
+
+    public static void setHwDecode(Context c, int mode) {
+        prefs(c).edit().putInt(KEY_HW_DECODE, mode).apply();
+    }
+
+    /** Positive delay makes the audio play later than the video. */
+    public static int audioDelayMs(Context c) {
+        int v = prefs(c).getInt(KEY_AUDIO_DELAY, 0);
+        return Math.max(-AUDIO_DELAY_MAX_MS,
+                Math.min(AUDIO_DELAY_MAX_MS, v));
+    }
+
+    public static void setAudioDelayMs(Context c, int ms) {
+        int v = Math.max(-AUDIO_DELAY_MAX_MS,
+                Math.min(AUDIO_DELAY_MAX_MS, ms));
+        prefs(c).edit().putInt(KEY_AUDIO_DELAY, v).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // SMB locations (3.1): saved Windows/Samba shares, browsed and
+    // played through the VLC engine (the framework has no SMB stack).
+    // Stored as a JSON array in prefs; the password stays in the
+    // app's private preferences, like the other server credentials.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_SMB_LOCATIONS = "smb_locations"; // JSON
+
+    /** One saved SMB location. {@code path} is "share" or "share/dir". */
+    public static final class SmbLocation {
+        public String host = "";
+        public String path = "";
+        public String username = "";
+        public String password = "";
+        public String domain = "";
+
+        /** smb:// URL of the share root (no credentials embedded). */
+        public String rootUrl() {
+            StringBuilder sb = new StringBuilder("smb://");
+            sb.append(host.trim());
+            String p = path == null ? "" : path.trim();
+            if (!p.isEmpty()) {
+                if (!p.startsWith("/")) sb.append('/');
+                sb.append(p);
+            }
+            return sb.toString();
+        }
+
+        public String displayName() {
+            String p = path == null ? "" : path.trim();
+            return p.isEmpty() ? host : host + "/" + p;
+        }
+    }
+
+    public static java.util.List<SmbLocation> smbLocations(Context c) {
+        java.util.List<SmbLocation> out = new java.util.ArrayList<>();
+        String json = prefs(c).getString(KEY_SMB_LOCATIONS, null);
+        if (json == null || json.isEmpty()) return out;
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                SmbLocation loc = new SmbLocation();
+                loc.host = o.optString("host", "");
+                loc.path = o.optString("path", "");
+                loc.username = o.optString("user", "");
+                loc.password = o.optString("pwd", "");
+                loc.domain = o.optString("domain", "");
+                if (!loc.host.isEmpty()) out.add(loc);
+            }
+        } catch (Exception ignored) {
+            // Corrupt storage reads as "no locations" rather than a crash.
+        }
+        return out;
+    }
+
+    public static void setSmbLocations(Context c,
+                                       java.util.List<SmbLocation> locs) {
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (SmbLocation loc : locs) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("host", loc.host);
+                o.put("path", loc.path);
+                o.put("user", loc.username);
+                o.put("pwd", loc.password);
+                o.put("domain", loc.domain);
+                arr.put(o);
+            }
+            prefs(c).edit().putString(KEY_SMB_LOCATIONS, arr.toString()).apply();
+        } catch (Exception ignored) {
+        }
     }
 }

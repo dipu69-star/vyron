@@ -20,7 +20,11 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.media.MediaScannerConnection;
+import android.view.MotionEvent;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,6 +45,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.GridView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.Spinner;
@@ -90,6 +95,7 @@ public class MainActivity extends Activity {
     private static final int TAB_PLAYLISTS = 2;
     private static final int TAB_NETWORK = 3;
     private static final int TAB_SETTINGS = 4;
+    private static final int TAB_MUSIC = 5;
 
     private static final long FAVORITES_ID = -1;
 
@@ -126,8 +132,8 @@ public class MainActivity extends Activity {
     private EditText searchBox;
     private View bottomNav;
     private LinearLayout permissionPanel;
-    private final TextView[] navLabels = new TextView[5];
-    private final View[] tabViews = new View[5];
+    private final TextView[] navLabels = new TextView[6];
+    private final View[] tabViews = new View[6];
     private int currentTab = TAB_HOME;
 
     /** Silent update check runs once per process, not on every recreate. */
@@ -165,6 +171,7 @@ public class MainActivity extends Activity {
     // Folders
     private ListView folderList;
     private FolderAdapter folderAdapter;
+    private View folderBrowse;
     private View folderDetail;
     private TextView folderNameView;
     private ListView folderVideosList;
@@ -172,6 +179,21 @@ public class MainActivity extends Activity {
     private GridView folderGrid;
     private GridAdapter folderGridAdapter;
     private String openFolderPath = null;
+    /** Open smart collection (3.1): "recent" / "large", or null when
+     *  a real folder (or nothing) is open in the detail view. */
+    private String openCollection = null;
+
+    // SMB shares (3.1)
+    private ListView smbList;
+    private SmbAdapter smbAdapter;
+
+    // Music tab (3.1)
+    private static final int REQ_AUDIO_PERMISSION = 43;
+    private final List<AudioItem> allAudio = new ArrayList<>();
+    private ListView musicList;
+    private MusicAdapter musicAdapter;
+    private TextView musicEmpty;
+    private String musicQuery = "";
 
     // Playlists
     private View playlistListWrap;
@@ -226,7 +248,7 @@ public class MainActivity extends Activity {
     private static final int[] NAV_ICONS = {
             R.drawable.ic_nav_home, R.drawable.ic_folder,
             R.drawable.ic_nav_playlists, R.drawable.ic_nav_network,
-            R.drawable.ic_nav_settings};
+            R.drawable.ic_nav_settings, R.drawable.ic_audio_track};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -251,12 +273,14 @@ public class MainActivity extends Activity {
         tabViews[TAB_PLAYLISTS] = findViewById(R.id.tab_playlists);
         tabViews[TAB_NETWORK] = findViewById(R.id.tab_network);
         tabViews[TAB_SETTINGS] = findViewById(R.id.tab_settings);
+        tabViews[TAB_MUSIC] = findViewById(R.id.tab_music);
 
         navLabels[TAB_HOME] = findViewById(R.id.nav_home);
         navLabels[TAB_FOLDERS] = findViewById(R.id.nav_folders);
         navLabels[TAB_PLAYLISTS] = findViewById(R.id.nav_playlists);
         navLabels[TAB_NETWORK] = findViewById(R.id.nav_network);
         navLabels[TAB_SETTINGS] = findViewById(R.id.nav_settings);
+        navLabels[TAB_MUSIC] = findViewById(R.id.nav_music);
         for (int i = 0; i < navLabels.length; i++) {
             final int tab = i;
             navLabels[i].setOnClickListener(v -> showTab(tab));
@@ -286,10 +310,13 @@ public class MainActivity extends Activity {
         setupPlaylists();
         setupNetwork();
         setupServers();
+        setupSmb();
+        setupMusic();
         setupSettings();
         setupViewControls();
         setupSelectionBar();
         setupMiniPlayer();
+        setupPopup();
         applyTabVisibility();
 
         findViewById(R.id.grant_button).setOnClickListener(v -> requestVideoPermission());
@@ -297,6 +324,7 @@ public class MainActivity extends Activity {
         if (hasVideoPermission()) {
             showLibrary();
             loadVideos();
+            loadAudio();
         } else {
             showPermissionPanel();
             requestVideoPermission();
@@ -322,6 +350,7 @@ public class MainActivity extends Activity {
         startTitleBreathing();
         applyTabVisibility();
         updateMiniPlayer();
+        maybeStartPopup();
         if (libraryLoaded && hasVideoPermission()) {
             refreshStates();
             rebuildHome();
@@ -407,6 +436,8 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopTitleBreathing();
         PlaybackService.removeListener(miniListener);
+        releasePopupPlayer(false);
+        PopupSession.clear();
         if (db != null) db.close();
         super.onDestroy();
     }
@@ -507,8 +538,27 @@ public class MainActivity extends Activity {
         if (tab == TAB_NETWORK) {
             refreshUrlHistory();
             refreshServers();
+            refreshSmb();
         }
         if (tab == TAB_SETTINGS) refreshSettingsValues();
+        if (tab == TAB_MUSIC) {
+            if (!hasAudioPermission()) {
+                requestPermissions(new String[]{audioPermission()},
+                        REQ_AUDIO_PERMISSION);
+            }
+            refreshMusicList();
+        }
+    }
+
+    private String audioPermission() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? Manifest.permission.READ_MEDIA_AUDIO
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    private boolean hasAudioPermission() {
+        return checkSelfPermission(audioPermission())
+                == PackageManager.PERMISSION_GRANTED;
     }
 
     // ------------------------------------------------------------------
@@ -521,6 +571,7 @@ public class MainActivity extends Activity {
             case TAB_FOLDERS: return AppSettings.showFoldersTab(this);
             case TAB_PLAYLISTS: return AppSettings.showPlaylistsTab(this);
             case TAB_NETWORK: return AppSettings.showNetworkTab(this);
+            case TAB_MUSIC: return AppSettings.showMusicTab(this);
             default: return true;
         }
     }
@@ -562,9 +613,15 @@ public class MainActivity extends Activity {
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 showLibrary();
                 loadVideos();
+                loadAudio();
             } else {
                 showPermissionPanel();
             }
+        }
+        if (requestCode == REQ_AUDIO_PERMISSION
+                && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            loadAudio();
         }
     }
 
@@ -602,12 +659,15 @@ public class MainActivity extends Activity {
                 refreshPlaylistList();
                 // After a file operation the open detail views must show
                 // the fresh library, not the pre-change one.
-                if (openFolderPath != null
-                        && folderDetail.getVisibility() == View.VISIBLE) {
-                    if (folderMap.containsKey(openFolderPath)) {
-                        applyFolderVideos();
-                    } else {
-                        closeFolderDetail();
+                if (folderDetail.getVisibility() == View.VISIBLE) {
+                    if (openCollection != null) {
+                        applyFolderVideos(); // collections recompute live
+                    } else if (openFolderPath != null) {
+                        if (folderMap.containsKey(openFolderPath)) {
+                            applyFolderVideos();
+                        } else {
+                            closeFolderDetail();
+                        }
                     }
                 }
                 if (openPlaylistId != Long.MIN_VALUE
@@ -995,8 +1055,11 @@ public class MainActivity extends Activity {
             if (selectedKeys.size() != 1) return;
             VideoItem item = byKey.get(selectedKeys.iterator().next());
             if (item != null) {
-                showVideoMenu(item, homeGridAdapter.videos(), null, null);
+                showVideoMenu(item, selectionSurfaceVideos(), null, null);
             }
+        });
+        findViewById(R.id.btn_sel_all).setOnClickListener(v -> {
+            if (selecting) selectAllInSurface();
         });
         findViewById(R.id.btn_sel_playlist).setOnClickListener(v -> {
             if (!selectedKeys.isEmpty()) showAddSelectionToPlaylistDialog();
@@ -1027,6 +1090,7 @@ public class MainActivity extends Activity {
         selectionBar.setVisibility(View.VISIBLE);
         updateSelectionBar();
         rebuildHome(); // collapses the list to All Videos while selecting
+        pushSelectionToFolderAdapters();
     }
 
     private void exitSelection() {
@@ -1035,6 +1099,7 @@ public class MainActivity extends Activity {
         selectedKeys.clear();
         selectionBar.setVisibility(View.GONE);
         rebuildHome();
+        pushSelectionToFolderAdapters();
     }
 
     private void toggleSelected(VideoItem v) {
@@ -1046,6 +1111,39 @@ public class MainActivity extends Activity {
         }
         homeAdapter.setSelection(true, selectedKeys);
         homeGridAdapter.setSelection(true, selectedKeys);
+        pushSelectionToFolderAdapters();
+        updateSelectionBar();
+    }
+
+    /** Selection state is shared by Home and the folder/collection
+     *  detail views (3.1) — every video adapter renders the same set. */
+    private void pushSelectionToFolderAdapters() {
+        if (folderVideosAdapter != null) {
+            folderVideosAdapter.setSelection(selecting, selectedKeys);
+        }
+        if (folderGridAdapter != null) {
+            folderGridAdapter.setSelection(selecting, selectedKeys);
+        }
+    }
+
+    /** The video list of the surface the user is looking at — the
+     *  scope for Select-all and the single-selection menu's queue. */
+    private List<VideoItem> selectionSurfaceVideos() {
+        if (folderDetail != null
+                && folderDetail.getVisibility() == View.VISIBLE) {
+            return folderVideosAdapter.videos();
+        }
+        if (AppSettings.isGridView(this)) return homeGridAdapter.videos();
+        return searchFiltered();
+    }
+
+    private void selectAllInSurface() {
+        for (VideoItem v : selectionSurfaceVideos()) {
+            selectedKeys.add(v.key());
+        }
+        homeAdapter.setSelection(true, selectedKeys);
+        homeGridAdapter.setSelection(true, selectedKeys);
+        pushSelectionToFolderAdapters();
         updateSelectionBar();
     }
 
@@ -1127,6 +1225,7 @@ public class MainActivity extends Activity {
     /** Reloads the whole library after a file changed on disk. */
     private void afterFileChange() {
         loadVideos();
+        loadAudio();
     }
 
     private void confirmDelete(final VideoItem v) {
@@ -1496,6 +1595,7 @@ public class MainActivity extends Activity {
     private final List<String> folderPaths = new ArrayList<>();
 
     private void setupFolders() {
+        folderBrowse = findViewById(R.id.folder_browse);
         folderList = findViewById(R.id.folder_list);
         folderAdapter = new FolderAdapter();
         folderList.setAdapter(folderAdapter);
@@ -1516,24 +1616,44 @@ public class MainActivity extends Activity {
                 openFolder(folderPaths.get(position)));
         findViewById(R.id.folder_back).setOnClickListener(v -> closeFolderDetail());
 
+        // Smart collections (3.1) feed the same detail view.
+        findViewById(R.id.collection_recent).setOnClickListener(
+                v -> openCollection("recent"));
+        findViewById(R.id.collection_large).setOnClickListener(
+                v -> openCollection("large"));
+        findViewById(R.id.collection_dup).setOnClickListener(v ->
+                startActivity(new Intent(this, DuplicatesActivity.class)));
+
+        // Folder detail shares Home's multi-select (3.1 audit fix):
+        // long-press enters selection, taps toggle while selecting.
         folderVideosList.setOnItemClickListener((parent, view, position, id) -> {
             VideoItem v = folderVideosAdapter.getItem(position);
+            if (selecting) {
+                toggleSelected(v);
+                return;
+            }
             List<VideoItem> queue = folderVideosAdapter.videos();
             playQueue(queue, queue.indexOf(v));
         });
         folderVideosList.setOnItemLongClickListener((parent, view, position, id) -> {
-            VideoItem v = folderVideosAdapter.getItem(position);
-            showVideoMenu(v, folderVideosAdapter.videos(), null, null);
+            if (!selecting) {
+                enterSelection(folderVideosAdapter.getItem(position));
+            }
             return true;
         });
         folderGrid.setOnItemClickListener((parent, view, position, id) -> {
             VideoItem v = folderGridAdapter.getItem(position);
+            if (selecting) {
+                toggleSelected(v);
+                return;
+            }
             List<VideoItem> queue = folderGridAdapter.videos();
             playQueue(queue, queue.indexOf(v));
         });
         folderGrid.setOnItemLongClickListener((parent, view, position, id) -> {
-            VideoItem v = folderGridAdapter.getItem(position);
-            showVideoMenu(v, folderGridAdapter.videos(), null, null);
+            if (!selecting) {
+                enterSelection(folderGridAdapter.getItem(position));
+            }
             return true;
         });
     }
@@ -1554,6 +1674,7 @@ public class MainActivity extends Activity {
         folderPaths.sort(Comparator.comparing(
                 (String p) -> folderDisplayName(p).toLowerCase(Locale.US)));
         folderAdapter.notifyDataSetChanged();
+        refreshCollectionCounts();
     }
 
     private static String folderDisplayName(String folderPath) {
@@ -1564,21 +1685,81 @@ public class MainActivity extends Activity {
 
     private void openFolder(String folderPath) {
         openFolderPath = folderPath;
+        openCollection = null;
         folderNameView.setText(folderDisplayName(folderPath));
         applyFolderVideos();
         updateFolderViewVisibility();
-        folderList.setVisibility(View.GONE);
+        folderBrowse.setVisibility(View.GONE);
         folderDetail.setVisibility(View.VISIBLE);
+    }
+
+    /** Opens a smart collection in the same detail view (3.1). */
+    private void openCollection(String kind) {
+        openCollection = kind;
+        openFolderPath = null;
+        folderNameView.setText("recent".equals(kind)
+                ? "Recently added" : "Large files");
+        applyFolderVideos();
+        updateFolderViewVisibility();
+        folderBrowse.setVisibility(View.GONE);
+        folderDetail.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * Computes a smart collection from the scanned library (3.1):
+     * "recent" = newest by MediaStore DATE_ADDED, capped at 50;
+     * "large" = over 500 MB, biggest first. Collections keep their
+     * defining order (the shared sort setting does not apply).
+     */
+    private List<VideoItem> computeCollection(String kind) {
+        List<VideoItem> out = new ArrayList<>();
+        if ("recent".equals(kind)) {
+            out.addAll(allVideos);
+            out.sort((a, b) -> Long.compare(b.dateAddedSec, a.dateAddedSec));
+            if (out.size() > 50) out = new ArrayList<>(out.subList(0, 50));
+        } else if ("large".equals(kind)) {
+            for (VideoItem v : allVideos) {
+                if (v.sizeBytes > 500L * 1024 * 1024) out.add(v);
+            }
+            out.sort((a, b) -> Long.compare(b.sizeBytes, a.sizeBytes));
+        }
+        return out;
+    }
+
+    /** Counts under the Smart collections rows (3.1). */
+    private void refreshCollectionCounts() {
+        TextView recent = findViewById(R.id.collection_recent_count);
+        if (recent == null) return;
+        recent.setText(Math.min(50, allVideos.size()) + " videos");
+        int large = 0;
+        long reclaimable = 0;
+        for (VideoItem v : allVideos) {
+            if (v.sizeBytes > 500L * 1024 * 1024) large++;
+        }
+        ((TextView) findViewById(R.id.collection_large_count))
+                .setText(large + " videos");
+        List<List<VideoItem>> groups = DuplicatesActivity.findGroups(allVideos);
+        for (List<VideoItem> g : groups) {
+            for (int i = 1; i < g.size(); i++) reclaimable += g.get(i).sizeBytes;
+        }
+        ((TextView) findViewById(R.id.collection_dup_count)).setText(
+                groups.size() + " groups • "
+                        + VideoItem.formatSize(reclaimable) + " reclaimable");
     }
 
     /** Feeds the open folder's videos (sorted per the shared setting)
      *  into both the list and the grid adapter. */
     private void applyFolderVideos() {
-        List<VideoItem> videos = folderMap.get(openFolderPath);
-        List<VideoItem> sorted = sortedCopy(videos != null ? videos : new ArrayList<>());
-        folderVideosAdapter.setVideos(sorted);
+        List<VideoItem> videos;
+        if (openCollection != null) {
+            videos = computeCollection(openCollection);
+        } else {
+            List<VideoItem> raw = folderMap.get(openFolderPath);
+            videos = sortedCopy(raw != null ? raw : new ArrayList<>());
+        }
+        folderVideosAdapter.setVideos(videos);
         folderVideosAdapter.setStates(states);
-        folderGridAdapter.setVideos(sorted);
+        folderGridAdapter.setVideos(videos);
         folderGridAdapter.setStates(states);
     }
 
@@ -1590,8 +1771,9 @@ public class MainActivity extends Activity {
 
     private void closeFolderDetail() {
         openFolderPath = null;
+        openCollection = null;
         folderDetail.setVisibility(View.GONE);
-        folderList.setVisibility(View.VISIBLE);
+        folderBrowse.setVisibility(View.VISIBLE);
     }
 
     private class FolderAdapter extends BaseAdapter {
@@ -2127,6 +2309,360 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------
+    // SMB shares (3.1). The bundled LibVLC carries an SMB client
+    // (verified in libvlc.so: smb2 + libdsm access modules), so shares
+    // are browsed by SmbActivity and played through the VLC engine.
+    // Locations live in prefs (AppSettings.SmbLocation).
+    // ------------------------------------------------------------------
+
+    private void setupSmb() {
+        smbList = findViewById(R.id.smb_list);
+        smbAdapter = new SmbAdapter();
+        smbList.setAdapter(smbAdapter);
+        styleList(smbList);
+        findViewById(R.id.btn_add_smb).setOnClickListener(
+                v -> showSmbDialog(null, -1));
+        smbList.setOnItemClickListener((parent, view, position, id) -> {
+            Intent intent = new Intent(this, SmbActivity.class);
+            intent.putExtra(SmbActivity.EXTRA_INDEX, position);
+            startActivity(intent);
+        });
+        smbList.setOnItemLongClickListener((parent, view, position, id) -> {
+            showSmbActions(position);
+            return true;
+        });
+        refreshSmb();
+    }
+
+    private void refreshSmb() {
+        if (smbAdapter == null) return;
+        smbAdapter.notifyDataSetChanged();
+        boolean empty = AppSettings.smbLocations(this).isEmpty();
+        findViewById(R.id.smb_empty).setVisibility(
+                empty ? View.VISIBLE : View.GONE);
+        smbList.setVisibility(empty ? View.GONE : View.VISIBLE);
+    }
+
+    private void showSmbActions(final int index) {
+        final List<AppSettings.SmbLocation> locations =
+                AppSettings.smbLocations(this);
+        if (index < 0 || index >= locations.size()) return;
+        new AlertDialog.Builder(this)
+                .setTitle(locations.get(index).displayName())
+                .setItems(new String[]{"Edit", "Delete"}, (dialog, which) -> {
+                    if (which == 0) {
+                        showSmbDialog(locations.get(index), index);
+                    } else {
+                        locations.remove(index);
+                        AppSettings.setSmbLocations(this, locations);
+                        refreshSmb();
+                    }
+                })
+                .show();
+    }
+
+    private void showSmbDialog(final AppSettings.SmbLocation existing,
+                               final int editIndex) {
+        final boolean editing = existing != null;
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, pad / 2, pad, 0);
+        final EditText hostIn = serverField(form, "Host (e.g. 192.168.1.10)",
+                editing ? existing.host : null, false);
+        final EditText pathIn = serverField(form, "Share / path (e.g. Videos)",
+                editing ? existing.path : null, false);
+        final EditText userIn = serverField(form, "Username (optional)",
+                editing ? existing.username : null, false);
+        final EditText passIn = serverField(form, "Password (optional)",
+                editing ? existing.password : null, false);
+        passIn.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText domainIn = serverField(form, "Domain (optional)",
+                editing ? existing.domain : null, false);
+        new AlertDialog.Builder(this)
+                .setTitle(editing ? "Edit SMB share" : "Add SMB share")
+                .setView(form)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String host = hostIn.getText().toString().trim();
+                    if (host.isEmpty()) {
+                        Toast.makeText(this, "Host cannot be empty",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    AppSettings.SmbLocation loc = new AppSettings.SmbLocation();
+                    loc.host = host;
+                    loc.path = pathIn.getText().toString().trim();
+                    loc.username = userIn.getText().toString().trim();
+                    loc.password = passIn.getText().toString();
+                    loc.domain = domainIn.getText().toString().trim();
+                    List<AppSettings.SmbLocation> locations =
+                            AppSettings.smbLocations(this);
+                    if (editing) {
+                        locations.set(editIndex, loc);
+                    } else {
+                        locations.add(loc);
+                    }
+                    AppSettings.setSmbLocations(this, locations);
+                    refreshSmb();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private class SmbAdapter extends BaseAdapter {
+        @Override public int getCount() {
+            return AppSettings.smbLocations(MainActivity.this).size();
+        }
+        @Override public Object getItem(int position) {
+            return AppSettings.smbLocations(MainActivity.this).get(position);
+        }
+        @Override public long getItemId(int position) { return position; }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            if (convertView == null) {
+                convertView = getLayoutInflater()
+                        .inflate(R.layout.item_server, parent, false);
+            }
+            AppSettings.SmbLocation loc =
+                    AppSettings.smbLocations(MainActivity.this).get(position);
+            TextView name = convertView.findViewById(R.id.server_name);
+            TextView meta = convertView.findViewById(R.id.server_meta);
+            name.setText(loc.displayName());
+            meta.setText("SMB • " + loc.rootUrl()
+                    + (loc.username != null && !loc.username.isEmpty()
+                            ? " • " + loc.username : ""));
+            return convertView;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // MUSIC tab (3.1): MediaStore.Audio scanned WITHOUT any MIME
+    // filter, so every indexed audio file appears (MP3, FLAC, APE,
+    // WAV, M4A, …). Playback goes through PlayerActivity's generic
+    // queue extras; the player shows its vinyl Music UI for
+    // audio-only items. Long-press opens the same file operations
+    // as videos (rename / share / info / delete via the shared
+    // VideoItem-typed flows).
+    // ------------------------------------------------------------------
+
+    private void setupMusic() {
+        musicList = findViewById(R.id.music_list);
+        musicEmpty = findViewById(R.id.music_empty);
+        musicAdapter = new MusicAdapter();
+        musicList.setAdapter(musicAdapter);
+        styleList(musicList);
+        EditText musicSearch = findViewById(R.id.music_search);
+        musicSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                musicQuery = s.toString().trim();
+                refreshMusicList();
+            }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        musicList.setOnItemClickListener((parent, view, position, id) ->
+                playAudioQueue(musicAdapter.itemAt(position)));
+        musicList.setOnItemLongClickListener((parent, view, position, id) -> {
+            showAudioMenu(musicAdapter.itemAt(position));
+            return true;
+        });
+    }
+
+    private void loadAudio() {
+        if (!hasAudioPermission()) {
+            refreshMusicList();
+            return;
+        }
+        new Thread(() -> {
+            final List<AudioItem> items = queryAudio();
+            runOnUiThread(() -> {
+                allAudio.clear();
+                allAudio.addAll(items);
+                refreshMusicList();
+            });
+        }).start();
+    }
+
+    /** Unfiltered MediaStore.Audio scan (no MIME selection). */
+    private List<AudioItem> queryAudio() {
+        List<AudioItem> out = new ArrayList<>();
+        Uri collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;
+        String[] projection = {
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.DATA,
+                MediaStore.Audio.Media.DATE_ADDED
+        };
+        try (Cursor cursor = getContentResolver().query(collection, projection,
+                null, null, MediaStore.Audio.Media.DATE_ADDED + " DESC")) {
+            if (cursor == null) return out;
+            int idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
+            int titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
+            int artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST);
+            int durCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
+            int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE);
+            int dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA);
+            int addedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED);
+            while (cursor.moveToNext()) {
+                long id = cursor.getLong(idCol);
+                String title = cursor.getString(titleCol);
+                String artist = artistCol >= 0 ? cursor.getString(artistCol) : null;
+                long dur = cursor.isNull(durCol) ? 0 : cursor.getLong(durCol);
+                long size = cursor.isNull(sizeCol) ? 0 : cursor.getLong(sizeCol);
+                String path = dataCol >= 0 && !cursor.isNull(dataCol)
+                        ? cursor.getString(dataCol) : null;
+                long added = addedCol >= 0 && !cursor.isNull(addedCol)
+                        ? cursor.getLong(addedCol) : 0;
+                if (title == null || title.isEmpty()) {
+                    title = path != null
+                            ? path.substring(path.lastIndexOf('/') + 1) : "Audio";
+                }
+                Uri uri = ContentUris.withAppendedId(collection, id);
+                out.add(new AudioItem(id, title, artist, dur, size, uri, path, added));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private List<AudioItem> musicFiltered() {
+        if (musicQuery.isEmpty()) return new ArrayList<>(allAudio);
+        String q = musicQuery.toLowerCase(Locale.US);
+        List<AudioItem> out = new ArrayList<>();
+        for (AudioItem a : allAudio) {
+            if ((a.title != null && a.title.toLowerCase(Locale.US).contains(q))
+                    || (a.artist != null
+                            && a.artist.toLowerCase(Locale.US).contains(q))) {
+                out.add(a);
+            }
+        }
+        return out;
+    }
+
+    private void refreshMusicList() {
+        if (musicAdapter == null) return;
+        musicAdapter.notifyDataSetChanged();
+        boolean empty = musicAdapter.getCount() == 0;
+        musicEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        musicEmpty.setText(!hasAudioPermission()
+                ? "Music needs audio permission — it will be requested "
+                        + "when you open this tab."
+                : musicQuery.isEmpty()
+                        ? "No music found on this device."
+                        : "No music matches your search.");
+        musicList.setVisibility(empty ? View.GONE : View.VISIBLE);
+    }
+
+    private void playAudioQueue(AudioItem start) {
+        List<AudioItem> items = musicFiltered();
+        int index = Math.max(0, items.indexOf(start));
+        ArrayList<String> paths = new ArrayList<>();
+        ArrayList<String> uris = new ArrayList<>();
+        ArrayList<String> titles = new ArrayList<>();
+        long[] ids = new long[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            AudioItem a = items.get(i);
+            paths.add(a.path != null ? a.path : a.uri.toString());
+            uris.add(a.uri.toString());
+            titles.add(a.title);
+            ids[i] = a.id;
+        }
+        Intent intent = new Intent(this, PlayerActivity.class);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_PATHS, paths);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_URIS, uris);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_TITLES, titles);
+        intent.putExtra(PlayerActivity.EXTRA_IDS, ids);
+        intent.putExtra(PlayerActivity.EXTRA_INDEX, index);
+        startActivity(intent);
+    }
+
+    /** File operations for a song — the same flows as for videos. */
+    private void showAudioMenu(final AudioItem a) {
+        final VideoItem v = new VideoItem(a.id, a.title, a.durationMs,
+                a.sizeBytes, 0, 0, a.uri, a.path, a.dateAddedSec);
+        final boolean hasFile = a.path != null && !a.path.isEmpty();
+        List<String> labels = new ArrayList<>();
+        labels.add("Play");
+        if (hasFile) labels.add("Rename…");
+        labels.add("Share");
+        labels.add("File info");
+        if (hasFile) labels.add("Delete");
+        new AlertDialog.Builder(this)
+                .setTitle(a.title)
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    String choice = labels.get(which);
+                    switch (choice) {
+                        case "Play":
+                            playAudioQueue(a);
+                            break;
+                        case "Rename…":
+                            showRenameDialog(v);
+                            break;
+                        case "Share":
+                            shareVideo(v);
+                            break;
+                        case "File info":
+                            showFileInfo(v);
+                            break;
+                        case "Delete":
+                            confirmDelete(v);
+                            break;
+                        default:
+                            break;
+                    }
+                })
+                .show();
+    }
+
+    private class MusicAdapter extends BaseAdapter {
+        @Override public int getCount() { return musicFiltered().size(); }
+        @Override public Object getItem(int position) { return itemAt(position); }
+        @Override public long getItemId(int position) { return itemAt(position).id; }
+
+        AudioItem itemAt(int position) {
+            return musicFiltered().get(position);
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            if (convertView == null) {
+                convertView = getLayoutInflater()
+                        .inflate(R.layout.item_video, parent, false);
+            }
+            AudioItem a = itemAt(position);
+            ImageView thumb = convertView.findViewById(R.id.thumb);
+            TextView title = convertView.findViewById(R.id.title);
+            TextView meta = convertView.findViewById(R.id.meta);
+            TextView favStar = convertView.findViewById(R.id.fav_star);
+            TextView newBadge = convertView.findViewById(R.id.new_badge);
+            android.widget.ProgressBar progress =
+                    convertView.findViewById(R.id.row_progress);
+            CheckBox check = convertView.findViewById(R.id.row_check);
+            thumb.setImageResource(R.drawable.ic_audio_track);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            title.setText(a.title);
+            StringBuilder sb = new StringBuilder();
+            if (a.artist != null && !a.artist.isEmpty()
+                    && !"<unknown>".equals(a.artist)) {
+                sb.append(a.artist).append("  •  ");
+            }
+            sb.append(VideoItem.formatDuration(a.durationMs));
+            sb.append("  •  ").append(VideoItem.formatSize(a.sizeBytes));
+            meta.setText(sb.toString());
+            favStar.setVisibility(View.GONE);
+            newBadge.setVisibility(View.GONE);
+            progress.setVisibility(View.GONE);
+            check.setVisibility(View.GONE);
+            return convertView;
+        }
+    }
+
     /** Add / edit server form. Every field maps to the servers table. */
     private void showServerDialog(final VyronDb.Server existing) {
         final boolean editing = existing != null;
@@ -2256,6 +2792,215 @@ public class MainActivity extends Activity {
                 v -> PlaybackService.stop(this));
         miniPlayer.setOnClickListener(v -> reclaimBackgroundPlayback());
         updateMiniPlayer();
+    }
+
+    // ------------------------------------------------------------------
+    // Floating popup player (3.1): the session PlayerActivity handed
+    // off via PopupSession. A single MediaPlayer bound to the popup
+    // SurfaceView; expanding reverses the trip through the normal
+    // player extras, closing saves the position like the player does.
+    // ------------------------------------------------------------------
+
+    private View popupWindow;
+    private SurfaceView popupSurface;
+    private TextView popupTitle;
+    private Button btnPopupPlay;
+    private MediaPlayer popupPlayer;
+    private float popupDownRawX;
+    private float popupDownRawY;
+    private float popupStartTransX;
+    private float popupStartTransY;
+    private boolean popupDragMoved;
+
+    private void setupPopup() {
+        popupWindow = findViewById(R.id.popup_window);
+        popupSurface = findViewById(R.id.popup_surface);
+        popupTitle = findViewById(R.id.popup_title);
+        btnPopupPlay = findViewById(R.id.btn_popup_play);
+        btnPopupPlay.setOnClickListener(v -> {
+            if (popupPlayer == null) return;
+            try {
+                if (popupPlayer.isPlaying()) {
+                    popupPlayer.pause();
+                    btnPopupPlay.setText("▶");
+                } else {
+                    popupPlayer.start();
+                    btnPopupPlay.setText("⏸");
+                }
+            } catch (Exception ignored) {
+            }
+        });
+        findViewById(R.id.btn_popup_close).setOnClickListener(
+                v -> closePopup());
+        findViewById(R.id.btn_popup_expand).setOnClickListener(
+                v -> expandPopup());
+        // Drag by the video area; a clean tap there expands.
+        popupWindow.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    popupDownRawX = e.getRawX();
+                    popupDownRawY = e.getRawY();
+                    popupStartTransX = popupWindow.getTranslationX();
+                    popupStartTransY = popupWindow.getTranslationY();
+                    popupDragMoved = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = e.getRawX() - popupDownRawX;
+                    float dy = e.getRawY() - popupDownRawY;
+                    if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+                        popupDragMoved = true;
+                    }
+                    if (popupDragMoved) {
+                        popupWindow.setTranslationX(popupStartTransX + dx);
+                        popupWindow.setTranslationY(popupStartTransY + dy);
+                        return true;
+                    }
+                    return false;
+                }
+                case MotionEvent.ACTION_UP:
+                    // Buttons consume their own touches, so an
+                    // unconsumed tap here is the video/title area.
+                    if (!popupDragMoved) {
+                        expandPopup();
+                        return true;
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        popupSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+            @Override
+            public void surfaceCreated(SurfaceHolder holder) {
+                startPopupPlayer(holder);
+            }
+
+            @Override
+            public void surfaceChanged(SurfaceHolder holder, int format,
+                                       int width, int height) {
+            }
+
+            @Override
+            public void surfaceDestroyed(SurfaceHolder holder) {
+                // Keep the session (position + play state) so the
+                // popup resumes when the surface comes back.
+                releasePopupPlayer(true);
+            }
+        });
+    }
+
+    private void maybeStartPopup() {
+        if (popupWindow == null || !PopupSession.active
+                || popupPlayer != null) {
+            return;
+        }
+        popupWindow.setVisibility(View.VISIBLE);
+        popupTitle.setText(PopupSession.titles.get(PopupSession.index));
+        btnPopupPlay.setText(PopupSession.playing ? "⏸" : "▶");
+        // If the surface already exists, surfaceCreated fires when
+        // the callback was added in setupPopup only for future
+        // creations; kick the player directly when possible.
+        if (popupSurface.getHolder().getSurface() != null
+                && popupSurface.getHolder().getSurface().isValid()) {
+            startPopupPlayer(popupSurface.getHolder());
+        }
+    }
+
+    private void startPopupPlayer(SurfaceHolder holder) {
+        if (popupPlayer != null || !PopupSession.active
+                || popupWindow.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        try {
+            popupPlayer = new MediaPlayer();
+            popupPlayer.setDataSource(this,
+                    Uri.parse(PopupSession.uris.get(PopupSession.index)));
+            popupPlayer.setDisplay(holder);
+            popupPlayer.setOnPreparedListener(mp -> {
+                try {
+                    if (PopupSession.positionMs > 0) {
+                        mp.seekTo((int) PopupSession.positionMs);
+                    }
+                    if (PopupSession.speed != 1.0f) {
+                        mp.setPlaybackParams(new android.media.PlaybackParams()
+                                .setSpeed(PopupSession.speed));
+                    }
+                } catch (Exception ignored) {
+                }
+                if (PopupSession.playing) {
+                    mp.start();
+                }
+                btnPopupPlay.setText(mp.isPlaying() ? "⏸" : "▶");
+            });
+            popupPlayer.setOnCompletionListener(
+                    mp -> btnPopupPlay.setText("▶"));
+            popupPlayer.setOnErrorListener((mp, what, extra) -> {
+                Toast.makeText(this, "Popup couldn't play this file",
+                        Toast.LENGTH_SHORT).show();
+                closePopup();
+                return true;
+            });
+            popupPlayer.prepareAsync();
+        } catch (Exception e) {
+            releasePopupPlayer(false);
+        }
+    }
+
+    /** Releases the popup player; keepSession snapshots position and
+     *  play state back into PopupSession for a later restart. */
+    private void releasePopupPlayer(boolean keepSession) {
+        if (popupPlayer == null) return;
+        try {
+            if (keepSession && PopupSession.active) {
+                PopupSession.positionMs = popupPlayer.getCurrentPosition();
+                PopupSession.playing = popupPlayer.isPlaying();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            popupPlayer.release();
+        } catch (Exception ignored) {
+        }
+        popupPlayer = null;
+    }
+
+    /** ✕: stop playback, save the position like the player, dismiss. */
+    private void closePopup() {
+        if (popupPlayer != null && PopupSession.active) {
+            try {
+                int pos = popupPlayer.getCurrentPosition();
+                int dur = popupPlayer.getDuration();
+                String path = PopupSession.paths.get(PopupSession.index);
+                if (pos > 5000 && dur > 0 && pos < dur - 5000
+                        && path != null && !path.contains("://")) {
+                    db.savePosition(path, pos, dur);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        releasePopupPlayer(false);
+        PopupSession.clear();
+        if (popupWindow != null) popupWindow.setVisibility(View.GONE);
+    }
+
+    /** Expand: hand the session back to the full player. */
+    private void expandPopup() {
+        if (!PopupSession.active) return;
+        releasePopupPlayer(true);
+        Intent intent = new Intent(this, PlayerActivity.class);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_PATHS,
+                PopupSession.paths);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_URIS,
+                PopupSession.uris);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_TITLES,
+                PopupSession.titles);
+        intent.putExtra(PlayerActivity.EXTRA_IDS, PopupSession.ids);
+        intent.putExtra(PlayerActivity.EXTRA_INDEX, PopupSession.index);
+        intent.putExtra(PlayerActivity.EXTRA_START_POS,
+                PopupSession.positionMs);
+        popupWindow.setVisibility(View.GONE);
+        PopupSession.clear();
+        startActivity(intent);
     }
 
     private void updateMiniPlayer() {
@@ -2441,11 +3186,12 @@ public class MainActivity extends Activity {
                 showAppLockDialog());
 
         findViewById(R.id.row_tabs).setOnClickListener(v -> {
-            final String[] labels = {"Folders", "Playlists", "Network"};
+            final String[] labels = {"Folders", "Playlists", "Network", "Music"};
             final boolean[] checked = {
                     AppSettings.showFoldersTab(this),
                     AppSettings.showPlaylistsTab(this),
-                    AppSettings.showNetworkTab(this)};
+                    AppSettings.showNetworkTab(this),
+                    AppSettings.showMusicTab(this)};
             new AlertDialog.Builder(this)
                     .setTitle("Visible tabs")
                     .setMultiChoiceItems(labels, checked,
@@ -2455,6 +3201,7 @@ public class MainActivity extends Activity {
                         AppSettings.setShowFoldersTab(this, checked[0]);
                         AppSettings.setShowPlaylistsTab(this, checked[1]);
                         AppSettings.setShowNetworkTab(this, checked[2]);
+                        AppSettings.setShowMusicTab(this, checked[3]);
                         applyTabVisibility();
                         refreshSettingsValues();
                     })
@@ -2614,6 +3361,7 @@ public class MainActivity extends Activity {
             if (AppSettings.showFoldersTab(this)) shown.add("Folders");
             if (AppSettings.showPlaylistsTab(this)) shown.add("Playlists");
             if (AppSettings.showNetworkTab(this)) shown.add("Network");
+            if (AppSettings.showMusicTab(this)) shown.add("Music");
             if (shown.size() == 3) {
                 valTabs.setText("All tabs shown");
             } else if (shown.isEmpty()) {
