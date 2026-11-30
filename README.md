@@ -5,8 +5,8 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.6 (versionCode 10) — Phase 6, the final feature phase of
-  the premium-player roadmap
+- **Version:** 2.7 (versionCode 11) — a small player fix release on top
+  of 2.6, the final feature phase of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -296,6 +296,28 @@ and per-video resume.
   sources, and the database migration chain v1 → v4 was
   re-verified by simulation (2.6 changes no schema).
 
+## What's in 2.7 (player fix release)
+
+- **Player bars removed** — the translucent gradient panels behind
+  the player's top title bar and bottom control area are gone. The
+  title, buttons, seek bar and time labels now float directly over
+  the video; the title, speed label and time labels carry a soft
+  text shadow so they stay readable on bright scenes. Nothing else
+  changed: same controls, same positions, same auto-hide and
+  gesture behaviour as 2.6.
+- **Background play button in the top bar** — background play now
+  has its own icon button next to the audio-track and subtitle
+  buttons, so it no longer has to be hunted down in the ⋮ menu.
+  It performs exactly the same handoff as the menu item (which is
+  still there): pause, hand the queue and position to the
+  background service, and keep listening with notification and
+  mini-player controls.
+- **Breathing title** — the "VYRON" title in the home screen's app
+  bar gently breathes: its alpha eases down to 0.55 and back over
+  a slow cycle. It is a single lightweight animator that runs
+  only while the home screen is in front of you and stops the
+  moment you leave it, so it costs no battery in the background.
+
 ## Phase status (honest) — final
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -330,8 +352,8 @@ any third-party library:
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.6 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 — same package, same
+sources" for your browser/file manager when Android asks). 2.7 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5).
 
