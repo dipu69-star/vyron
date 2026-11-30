@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft red disc behind the Delete button of the selection
+     action bar (vc22), echoing the reference's pink delete circle. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#26E5534B" />
+</shape>

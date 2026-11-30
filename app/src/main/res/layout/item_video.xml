@@ -44,6 +44,27 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <!-- Selection check badge (vc22): a small round accent
+             badge with a white ✓ on the thumbnail's top-left
+             corner, shown only on selected rows (the blocky
+             right-edge checkbox of the old design is gone; the
+             adapters paint the circle with the live accent). While
+             selecting, the NEW badge moves to the top-right so the
+             two never overlap. -->
+        <TextView
+            android:id="@+id/sel_badge"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="top|start"
+            android:layout_margin="5dp"
+            android:background="@drawable/sel_badge_bg"
+            android:gravity="center"
+            android:text="✓"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
         <!-- Marks the most recently played video (3.4). -->
         <TextView
             android:id="@+id/last_played_badge"
@@ -115,16 +136,4 @@
             android:visibility="gone" />
     </LinearLayout>
 
-    <!-- Multi-select checkbox (Home All Videos selection mode, 2.1).
-         Non-clickable: the row itself handles taps. -->
-    <CheckBox
-        android:id="@+id/row_check"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center_vertical"
-        android:layout_marginStart="8dp"
-        android:buttonTint="?attr/vyronAccent"
-        android:clickable="false"
-        android:focusable="false"
-        android:visibility="gone" />
 </LinearLayout>

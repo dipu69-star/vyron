@@ -219,12 +219,35 @@ public class PlaybackService extends Service {
     // Service lifecycle
     // ------------------------------------------------------------------
 
+    /** Headset-disconnect pause (vc22 audit fix): PlayerActivity's
+     *  noisy receiver dies with the activity, so without this the
+     *  "Pause on disconnect" setting did nothing at all during
+     *  background playback. */
+    private final android.content.BroadcastReceiver noisyReceiver =
+            new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context context,
+                                      android.content.Intent intent) {
+                    if (!AppSettings.pauseOnDisconnect(
+                            PlaybackService.this)) {
+                        return;
+                    }
+                    if (isPlaying()) pausePlayback();
+                }
+            };
+
     @Override
     public void onCreate() {
         super.onCreate();
         instance = this;
         db = new VyronDb(this);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        try {
+            registerReceiver(noisyReceiver,
+                    new android.content.IntentFilter(
+                            AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        } catch (Exception ignored) {
+        }
         createChannel();
         player = new MediaPlayer();
         player.setWakeMode(getApplicationContext(),
@@ -312,6 +335,10 @@ public class PlaybackService extends Service {
     public void onDestroy() {
         handler.removeCallbacks(saveTick);
         savePosition();
+        try {
+            unregisterReceiver(noisyReceiver);
+        } catch (Exception ignored) {
+        }
         abandonFocus();
         if (player != null) {
             try {
@@ -488,6 +515,11 @@ public class PlaybackService extends Service {
 
     private void requestFocus() {
         if (audioManager == null || focusHeld) return;
+        // "Require audio focus" (vc22 audit fix): the foreground
+        // player honoured this setting but the service grabbed
+        // focus unconditionally, so background playback still
+        // paused for other apps' audio with the setting off.
+        if (!AppSettings.requireAudioFocus(this)) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (focusRequest == null) {
                 focusRequest = new AudioFocusRequest.Builder(

@@ -7,7 +7,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -47,7 +46,38 @@ public class VideoAdapter extends BaseAdapter {
                 ? tv.data : Color.MAGENTA;
     }
 
-    /** Multi-select rendering (3.1): checkbox + accent wash per row. */
+    /** Paints the vc22 selection badge: a round disc in the live
+     *  accent with a thin white rim (the XML drawable is only the
+     *  default; the live accent follows theme / season / dynamic
+     *  colour, so it is applied here on bind). */
+    static void styleSelBadge(TextView badge, int accentColor, float density) {
+        android.graphics.drawable.GradientDrawable bg =
+                new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        bg.setColor(accentColor);
+        bg.setStroke(Math.max(1, Math.round(1.5f * density)), Color.WHITE);
+        badge.setBackground(bg);
+    }
+
+    /** While selecting, the NEW badge moves to the thumbnail's
+     *  top-right corner so the selection badge owns the top-left
+     *  (vc22); it returns when selection ends. */
+    static void moveNewBadge(TextView newBadge, boolean selecting) {
+        android.widget.FrameLayout.LayoutParams lp =
+                (android.widget.FrameLayout.LayoutParams)
+                        newBadge.getLayoutParams();
+        int want = selecting
+                ? (android.view.Gravity.TOP | android.view.Gravity.END)
+                : (android.view.Gravity.TOP | android.view.Gravity.START);
+        if (lp.gravity != want) {
+            lp.gravity = want;
+            newBadge.setLayoutParams(lp);
+        }
+    }
+
+    /** Multi-select rendering (3.1): accent wash per row; vc22:
+     *  the round check badge on the thumbnail replaces the old
+     *  right-edge checkbox. */
     public void setSelection(boolean selecting, Set<String> selectedKeys) {
         this.selecting = selecting;
         this.selected = selectedKeys != null ? selectedKeys : new HashSet<>();
@@ -118,7 +148,7 @@ public class VideoAdapter extends BaseAdapter {
         ProgressBar progress;
         TextView newBadge;
         TextView lastPlayedBadge;
-        CheckBox check;
+        TextView badge;
     }
 
     @Override
@@ -134,7 +164,7 @@ public class VideoAdapter extends BaseAdapter {
             h.progress = convertView.findViewById(R.id.row_progress);
             h.newBadge = convertView.findViewById(R.id.new_badge);
             h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
-            h.check = convertView.findViewById(R.id.row_check);
+            h.badge = convertView.findViewById(R.id.sel_badge);
             convertView.setTag(h);
         } else {
             h = (Holder) convertView.getTag();
@@ -169,11 +199,15 @@ public class VideoAdapter extends BaseAdapter {
             h.progress.setVisibility(View.GONE);
         }
 
-        // Multi-select state (3.1). The row's glass card background is
-        // restored when the row is not selected.
+        // Multi-select state (3.1; vc22 badge). The row's glass card
+        // background is restored when the row is not selected.
         boolean isSelected = selecting && selected.contains(v.key());
-        h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        h.check.setChecked(isSelected);
+        h.badge.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+        if (isSelected) {
+            styleSelBadge(h.badge, accentColor,
+                    appContext.getResources().getDisplayMetrics().density);
+        }
+        moveNewBadge(h.newBadge, selecting);
         if (isSelected) {
             convertView.setBackgroundColor(Color.argb(46,
                     Color.red(accentColor), Color.green(accentColor),

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Floating selection action bar background (vc22): a rounded
+     pill in the theme surface colour with a hairline divider
+     stroke, so it reads correctly on light, dark and
+     high-contrast themes. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <corners android:radius="28dp" />
+    <solid android:color="?attr/vyronSurface" />
+    <stroke
+        android:width="1dp"
+        android:color="?attr/vyronDivider" />
+</shape>

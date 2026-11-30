@@ -623,18 +623,22 @@ public final class AppSettings {
     public static final String[] SEASON_KEYS =
             {SEASON_AUTO, SEASON_SUMMER, SEASON_MONSOON, SEASON_AUTUMN,
                     SEASON_WINTER, SEASON_SPRING, SEASON_OFF};
+    // Display labels (vc22): theme-style names. The stored KEYS
+    // above are unchanged, so existing selections, the Auto
+    // calendar and backups are untouched — only what the user
+    // reads has been renamed.
     public static final String[] SEASON_LABELS =
-            {"Auto", "Summer", "Monsoon (Rainy)", "Autumn", "Winter",
-                    "Spring", "Off"};
+            {"Auto", "Sunset Glow", "Rainy Mist", "Amber Leaves",
+                    "Snow Night", "Cherry Petal", "Off"};
 
     /** Display name of one concrete season key (never "auto"/"off"). */
     public static String seasonName(String key) {
         switch (key) {
-            case SEASON_WINTER: return "Winter";
-            case SEASON_SUMMER: return "Summer";
-            case SEASON_MONSOON: return "Monsoon";
-            case SEASON_AUTUMN: return "Autumn";
-            case SEASON_SPRING: return "Spring";
+            case SEASON_WINTER: return "Snow Night";
+            case SEASON_SUMMER: return "Sunset Glow";
+            case SEASON_MONSOON: return "Rainy Mist";
+            case SEASON_AUTUMN: return "Amber Leaves";
+            case SEASON_SPRING: return "Cherry Petal";
             default: return "";
         }
     }
@@ -1539,7 +1543,24 @@ public final class AppSettings {
      * is removed too (its name lives here, so it would dangle).
      */
     public static void resetAllSettings(Context c) {
-        prefs(c).edit().clear().apply();
+        // vc22 audit fix: a plain clear() also wiped two things the
+        // Reset confirm dialog does not promise to touch — the
+        // saved SMB shares (user data, passwords included) and the
+        // App-lock PIN + its on/off state (a credential, not a
+        // page setting). Snapshot and restore them across the wipe.
+        SharedPreferences p = prefs(c);
+        String smb = p.getString(KEY_SMB_LOCATIONS, null);
+        String pinSalt = p.getString(KEY_PIN_SALT, null);
+        String pinHash = p.getString(KEY_PIN_HASH, null);
+        boolean lockOn = p.getBoolean(KEY_LOCK_ENABLED, false);
+        boolean hadLock = p.contains(KEY_LOCK_ENABLED);
+        p.edit().clear().apply();
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (smb != null) e.putString(KEY_SMB_LOCATIONS, smb);
+        if (pinSalt != null) e.putString(KEY_PIN_SALT, pinSalt);
+        if (pinHash != null) e.putString(KEY_PIN_HASH, pinHash);
+        if (hadLock) e.putBoolean(KEY_LOCK_ENABLED, lockOn);
+        e.apply();
         try {
             File f = subFontFile(c);
             if (f.exists()) f.delete();

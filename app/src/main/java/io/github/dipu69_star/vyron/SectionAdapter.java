@@ -7,7 +7,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -157,7 +156,7 @@ public class SectionAdapter extends BaseAdapter {
             h.progress = convertView.findViewById(R.id.row_progress);
             h.newBadge = convertView.findViewById(R.id.new_badge);
             h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
-            h.check = convertView.findViewById(R.id.row_check);
+            h.badge = convertView.findViewById(R.id.sel_badge);
             convertView.setTag(h);
         } else {
             h = (Holder) convertView.getTag();
@@ -179,8 +178,12 @@ public class SectionAdapter extends BaseAdapter {
         h.lastPlayedBadge.setVisibility(AppSettings.markLastPlayed(appContext)
                 && v.key().equals(lastPlayedKey) ? View.VISIBLE : View.GONE);
         boolean isSelected = selecting && selected.contains(v.key());
-        h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        h.check.setChecked(isSelected);
+        h.badge.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+        if (isSelected) {
+            VideoAdapter.styleSelBadge(h.badge, accentColor,
+                    appContext.getResources().getDisplayMetrics().density);
+        }
+        VideoAdapter.moveNewBadge(h.newBadge, selecting);
         // Selection tints the row; unselecting must restore the
         // row's glass card background (2.6), not wipe it to nothing.
         if (isSelected) {
@@ -217,6 +220,6 @@ public class SectionAdapter extends BaseAdapter {
         ProgressBar progress;
         TextView newBadge;
         TextView lastPlayedBadge;
-        CheckBox check;
+        TextView badge;
     }
 }

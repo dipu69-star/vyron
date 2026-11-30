@@ -5,7 +5,26 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.4 (versionCode 21) — the Home release: the
+- **Version:** 3.4 (versionCode 22) — multi-select is
+  redesigned REX-style: a clean top bar (✕ · "X / N Selected" ·
+  a ⋮ menu with Select all and the single-item options), a
+  small round accent check badge on the thumbnail's corner
+  instead of the old checkbox squares, and a compact floating
+  action bar at the bottom — Copy (now works for a whole
+  selection, into a folder you pick; existing files are never
+  overwritten, the system renames the copy instead), Rename
+  (one file), Add to playlist, Favourite and Delete — while
+  the bottom navigation steps aside. The Home resume button
+  now also appears when the newest history entry points at a
+  file that is gone. Seasonal modes get theme-style names —
+  Snow Night, Sunset Glow, Rainy Mist, Amber Leaves, Cherry
+  Petal — with the same colours and effects as before. A
+  settings audit pass also fixed the app theme reaching the
+  Duplicates and SMB screens, "Require audio focus" and
+  "Pause on disconnect" being ignored during background
+  playback, and Reset settings silently wiping saved SMB
+  shares and the App-lock PIN. Before it, vc21 — the Home
+  release: the
   **Folders tab is gone; Home IS the library browser now**,
   REX-style — group cards (folder glyph with an accent count
   badge, bold name, full path, "N Items" and total-size chips)

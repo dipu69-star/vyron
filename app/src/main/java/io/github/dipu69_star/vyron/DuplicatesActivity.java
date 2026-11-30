@@ -14,7 +14,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -68,7 +67,16 @@ public class DuplicatesActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Theme pattern (vc22 audit fix): this screen used to skip
+        // it entirely, so Light theme, high contrast and the
+        // accent/dynamic/seasonal tint never reached it.
+        boolean light = AppSettings.isLightTheme(this);
+        setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        if (!light && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
+        getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         db = new VyronDb(this);
 
         LinearLayout root = new LinearLayout(this);
@@ -110,21 +118,50 @@ public class DuplicatesActivity extends Activity {
         selectionBar = new LinearLayout(this);
         selectionBar.setOrientation(LinearLayout.HORIZONTAL);
         selectionBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        selectionBar.setPadding(pad, (int) (4 * density), pad / 2, (int) (4 * density));
+        selectionBar.setPadding(pad / 2, (int) (4 * density), pad / 2,
+                (int) (4 * density));
         selectionBar.setVisibility(View.GONE);
+        TypedValue barBg = new TypedValue();
+        if (getTheme().resolveAttribute(R.attr.vyronSurface, barBg, true)) {
+            selectionBar.setBackgroundColor(barBg.data);
+        }
         selCount = new TextView(this);
         selCount.setTextSize(15);
         selCount.setTypeface(null, android.graphics.Typeface.BOLD);
+        if (getTheme().resolveAttribute(R.attr.vyronTextPrimary, fg, true)) {
+            selCount.setTextColor(fg.data);
+        }
         selectionBar.addView(selCount, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button deleteBtn = new Button(this);
-        deleteBtn.setText("Delete");
+        // vc22: the bar matches the library's redesigned selection
+        // chrome — icon buttons, no grey slabs. Delete keeps its
+        // confirm dialog; ✕ exits selection.
+        android.widget.ImageButton deleteBtn = new android.widget.ImageButton(this);
+        deleteBtn.setImageResource(R.drawable.ic_delete);
+        deleteBtn.setBackgroundResource(R.drawable.sel_delete_bg);
+        deleteBtn.setImageTintList(
+                android.content.res.ColorStateList.valueOf(0xFFE5534B));
+        deleteBtn.setContentDescription("Delete selected");
+        int btnPad = (int) (11 * density);
+        deleteBtn.setPadding(btnPad, btnPad, btnPad, btnPad);
         deleteBtn.setOnClickListener(v -> confirmDeleteSelection());
-        selectionBar.addView(deleteBtn);
-        Button cancelBtn = new Button(this);
-        cancelBtn.setText("✕");
+        int btnSize = (int) (46 * density);
+        selectionBar.addView(deleteBtn, new LinearLayout.LayoutParams(
+                btnSize, btnSize));
+        android.widget.ImageButton cancelBtn = new android.widget.ImageButton(this);
+        cancelBtn.setImageResource(R.drawable.ic_close);
+        cancelBtn.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        if (getTheme().resolveAttribute(R.attr.vyronTextPrimary, fg, true)) {
+            cancelBtn.setImageTintList(
+                    android.content.res.ColorStateList.valueOf(fg.data));
+        }
+        cancelBtn.setContentDescription("Exit selection");
+        cancelBtn.setPadding(btnPad, btnPad, btnPad, btnPad);
         cancelBtn.setOnClickListener(v -> exitSelection());
-        selectionBar.addView(cancelBtn);
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                btnSize, btnSize);
+        cancelParams.setMarginStart((int) (4 * density));
+        selectionBar.addView(cancelBtn, cancelParams);
         root.addView(selectionBar);
 
         listView = new ListView(this);
@@ -447,7 +484,8 @@ public class DuplicatesActivity extends Activity {
             ImageView thumb = convertView.findViewById(R.id.thumb);
             TextView title = convertView.findViewById(R.id.title);
             TextView meta = convertView.findViewById(R.id.meta);
-            CheckBox check = convertView.findViewById(R.id.row_check);
+            TextView badge = convertView.findViewById(R.id.sel_badge);
+            TextView newBadge = convertView.findViewById(R.id.new_badge);
             title.setText(v.title);
             StringBuilder sb = new StringBuilder();
             sb.append(VideoItem.formatDuration(v.durationMs));
@@ -458,8 +496,24 @@ public class DuplicatesActivity extends Activity {
             if (v.path != null) sb.append("\n").append(v.path);
             meta.setText(sb.toString());
             boolean isSelected = selecting && selectedKeys.contains(v.key());
-            check.setVisibility(selecting ? View.VISIBLE : View.GONE);
-            check.setChecked(isSelected);
+            // vc22: same affordance as the library rows — round
+            // check badge on the thumbnail + a soft accent wash,
+            // and the glass card background restored on unselect.
+            badge.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+            int accent = AppSettings.accentColorValue(DuplicatesActivity.this);
+            if (isSelected) {
+                VideoAdapter.styleSelBadge(badge, accent,
+                        getResources().getDisplayMetrics().density);
+                convertView.setBackgroundColor(android.graphics.Color.argb(
+                        46, android.graphics.Color.red(accent),
+                        android.graphics.Color.green(accent),
+                        android.graphics.Color.blue(accent)));
+            } else {
+                convertView.setBackgroundResource(R.drawable.glass_card_sm);
+            }
+            if (newBadge != null) {
+                VideoAdapter.moveNewBadge(newBadge, selecting);
+            }
             Thumbs.bind(thumb, v);
             return convertView;
         }

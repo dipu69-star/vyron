@@ -7,7 +7,6 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -119,7 +118,7 @@ public class GridAdapter extends BaseAdapter {
         TextView newBadge;
         TextView lastPlayedBadge;
         TextView durationBadge;
-        CheckBox check;
+        TextView badge;
     }
 
     @Override
@@ -135,7 +134,7 @@ public class GridAdapter extends BaseAdapter {
             h.newBadge = convertView.findViewById(R.id.new_badge);
             h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
             h.durationBadge = convertView.findViewById(R.id.duration_badge);
-            h.check = convertView.findViewById(R.id.row_check);
+            h.badge = convertView.findViewById(R.id.sel_badge);
             convertView.setTag(h);
         } else {
             h = (Holder) convertView.getTag();
@@ -160,8 +159,12 @@ public class GridAdapter extends BaseAdapter {
                 && v.key().equals(lastPlayedKey) ? View.VISIBLE : View.GONE);
 
         boolean isSelected = selecting && selected.contains(v.key());
-        h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        h.check.setChecked(isSelected);
+        h.badge.setVisibility(isSelected ? View.VISIBLE : View.GONE);
+        if (isSelected) {
+            VideoAdapter.styleSelBadge(h.badge, accentColor,
+                    appContext.getResources().getDisplayMetrics().density);
+        }
+        VideoAdapter.moveNewBadge(h.newBadge, selecting);
         convertView.setBackgroundColor(isSelected
                 ? Color.argb(46, Color.red(accentColor),
                         Color.green(accentColor), Color.blue(accentColor))

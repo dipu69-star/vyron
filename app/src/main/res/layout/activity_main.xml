@@ -95,7 +95,11 @@
              app-bar layout icon switches Home's group cards.) -->
     </LinearLayout>
 
-    <!-- Multi-select action bar (2.1): visible while selecting videos. -->
+    <!-- Multi-select top bar (2.1; vc22 redesign): ✕ exits, the
+         count reads "X / N Selected", and ⋮ holds Select all plus
+         the single-item menu. The actions themselves live in the
+         floating pill bar at the bottom (sel_action_bar, below) —
+         the grey slab buttons of the old design are gone. -->
     <LinearLayout
         android:id="@+id/selection_bar"
         android:layout_width="match_parent"
@@ -103,50 +107,41 @@
         android:background="?attr/vyronSurface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="6dp"
+        android:paddingStart="8dp"
+        android:paddingTop="4dp"
         android:paddingEnd="8dp"
-        android:paddingBottom="6dp"
+        android:paddingBottom="4dp"
         android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btn_sel_cancel"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Exit selection"
+            android:padding="9dp"
+            android:src="@drawable/ic_close"
+            android:tint="?attr/vyronTextPrimary" />
 
         <TextView
             android:id="@+id/sel_count"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
             android:layout_weight="1"
             android:textColor="?attr/vyronTextPrimary"
             android:textSize="15sp"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btn_sel_all"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="All" />
-
-        <Button
-            android:id="@+id/btn_sel_more"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="More" />
-
-        <Button
-            android:id="@+id/btn_sel_playlist"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Playlist" />
-
-        <Button
-            android:id="@+id/btn_sel_delete"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Delete" />
-
-        <Button
-            android:id="@+id/btn_sel_cancel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="✕" />
+        <ImageButton
+            android:id="@+id/btn_sel_overflow"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="More selection actions"
+            android:padding="9dp"
+            android:src="@drawable/ic_more_vert"
+            android:tint="?attr/vyronTextPrimary" />
     </LinearLayout>
 
     <FrameLayout
@@ -1192,6 +1187,79 @@
                 android:minWidth="40dp"
                 android:text="✕" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- Multi-select floating action bar (vc22): a compact rounded
+         pill that floats above the bottom edge while selecting —
+         Copy · Rename · Add to playlist · Favourite · Delete (red).
+         The bottom navigation hides while it is up, so the two
+         never collide. -->
+    <LinearLayout
+        android:id="@+id/sel_action_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/sel_bar_bg"
+        android:elevation="8dp"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btn_sel_copy"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Copy to folder"
+            android:padding="11dp"
+            android:src="@drawable/ic_copy"
+            android:tint="?attr/vyronTextPrimary" />
+
+        <ImageButton
+            android:id="@+id/btn_sel_rename"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Rename"
+            android:padding="11dp"
+            android:src="@drawable/ic_edit"
+            android:tint="?attr/vyronTextPrimary" />
+
+        <ImageButton
+            android:id="@+id/btn_sel_playlist"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Add to playlist"
+            android:padding="11dp"
+            android:src="@drawable/ic_playlist_add"
+            android:tint="?attr/vyronTextPrimary" />
+
+        <ImageButton
+            android:id="@+id/btn_sel_fav"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Favourite"
+            android:padding="11dp"
+            android:src="@drawable/ic_bookmark"
+            android:tint="?attr/vyronTextPrimary" />
+
+        <ImageButton
+            android:id="@+id/btn_sel_delete"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/sel_delete_bg"
+            android:contentDescription="Delete"
+            android:padding="11dp"
+            android:src="@drawable/ic_delete"
+            android:tint="#E5534B" />
     </LinearLayout>
 
     <!-- Season effects overlay (2.6): snow / embers above the library

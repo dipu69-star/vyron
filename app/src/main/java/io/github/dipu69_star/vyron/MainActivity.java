@@ -46,6 +46,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.ImageButton;
+import android.widget.PopupMenu;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -174,7 +175,12 @@ public class MainActivity extends Activity {
     // Multi-select (2.1)
     private View selectionBar;
     private TextView selCount;
-    private Button btnSelMore;
+    // Floating selection action bar (vc22 redesign): the pill at
+    // the bottom of the screen that carries Copy / Rename /
+    // Playlist / Favourite / Delete while selecting.
+    private View selectionActionBar;
+    private ImageButton btnSelRename;
+    private ImageButton btnSelFav;
     private boolean selecting = false;
     private final Set<String> selectedKeys = new HashSet<>();
 
@@ -185,7 +191,7 @@ public class MainActivity extends Activity {
     private final ArrayDeque<VideoItem> deleteQueue = new ArrayDeque<>();
     private int deleteDoneCount = 0;
     private int deleteFailCount = 0;
-    private VideoItem copySource;
+    private final List<VideoItem> copySources = new ArrayList<>();
     private ProgressDialog copyDialog;
 
     // Group detail (folders / series / collections share the view)
@@ -1072,11 +1078,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** The video behind the LAST PLAYED badge (greatest lastPlayed
-     *  timestamp), or null when nothing has been played yet. */
+    /** The video the Home resume button re-opens: the most
+     *  recently played one that is still in the library.
+     *  vc22 fix: this used to try only the single newest state's
+     *  key — if that file had been deleted or moved (or was a
+     *  network stream, which never joins byKey), the button
+     *  vanished even though an older local video had been played.
+     *  Now the states are walked newest → oldest and the first
+     *  one still in the library wins. */
     private VideoItem lastPlayedVideo() {
-        String key = GridAdapter.lastPlayedKeyOf(states);
-        return key != null ? byKey.get(key) : null;
+        List<Map.Entry<String, VyronDb.State>> played = new ArrayList<>();
+        for (Map.Entry<String, VyronDb.State> e : states.entrySet()) {
+            if (e.getValue() != null && e.getValue().lastPlayed > 0) {
+                played.add(e);
+            }
+        }
+        played.sort((a, b) -> Long.compare(
+                b.getValue().lastPlayed, a.getValue().lastPlayed));
+        for (Map.Entry<String, VyronDb.State> e : played) {
+            VideoItem v = byKey.get(e.getKey());
+            if (v != null) return v;
+        }
+        return null;
     }
 
     /** Launches the Shorts player with the given queue. */
@@ -1178,37 +1201,105 @@ public class MainActivity extends Activity {
     private void setupSelectionBar() {
         selectionBar = findViewById(R.id.selection_bar);
         selCount = findViewById(R.id.sel_count);
-        btnSelMore = findViewById(R.id.btn_sel_more);
-        btnSelMore.setOnClickListener(v -> {
+        selectionActionBar = findViewById(R.id.sel_action_bar);
+        // Top bar (vc22): ✕ exits, the count reads "X / N Selected",
+        // and ⋮ holds Select all plus the single-item menu (the old
+        // MORE button's job) — no grey slab buttons anywhere.
+        findViewById(R.id.btn_sel_cancel).setOnClickListener(v -> exitSelection());
+        findViewById(R.id.btn_sel_overflow).setOnClickListener(
+                v -> showSelectionOverflow(v));
+        // Floating bottom action bar (vc22), mirroring the
+        // reference: Copy · Rename · Add to playlist · Favourite ·
+        // Delete. (No Move button: the app has no move operation —
+        // Copy is the real one.)
+        findViewById(R.id.btn_sel_copy).setOnClickListener(v -> {
+            if (!selectedKeys.isEmpty()) startCopySelection();
+        });
+        btnSelRename = findViewById(R.id.btn_sel_rename);
+        btnSelRename.setOnClickListener(v -> {
             if (selectedKeys.size() != 1) return;
             VideoItem item = byKey.get(selectedKeys.iterator().next());
-            if (item != null) {
-                showVideoMenu(item, selectionSurfaceVideos(), null, null);
-            }
-        });
-        findViewById(R.id.btn_sel_all).setOnClickListener(v -> {
-            if (selecting) selectAllInSurface();
+            if (item != null) showRenameDialog(item);
         });
         findViewById(R.id.btn_sel_playlist).setOnClickListener(v -> {
             if (!selectedKeys.isEmpty()) showAddSelectionToPlaylistDialog();
         });
-        findViewById(R.id.btn_sel_delete).setOnClickListener(v -> {
-            if (selectedKeys.isEmpty()) return;
-            final List<VideoItem> videos = new ArrayList<>();
-            for (String key : selectedKeys) {
-                VideoItem item = byKey.get(key);
-                if (item != null) videos.add(item);
+        btnSelFav = findViewById(R.id.btn_sel_fav);
+        btnSelFav.setOnClickListener(v -> toggleSelectionFavorite());
+        findViewById(R.id.btn_sel_delete).setOnClickListener(
+                v -> confirmDeleteSelection());
+    }
+
+    /** The ⋮ overflow of the selection top bar: Select all, plus
+     *  the full single-video menu (the old MORE) when exactly one
+     *  item is selected — that menu is where Play, Share, File
+     *  info and Mark watched live for a selection of one. */
+    private void showSelectionOverflow(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, "Select all");
+        android.view.MenuItem itemOptions =
+                menu.getMenu().add(0, 2, 1, "Item options…");
+        itemOptions.setEnabled(selectedKeys.size() == 1);
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) {
+                if (selecting) selectAllInSurface();
+                return true;
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Delete " + videos.size()
-                            + (videos.size() == 1 ? " video?" : " videos?"))
-                    .setMessage("The files will be permanently deleted "
-                            + "from this device.")
-                    .setPositiveButton("Delete", (d, w) -> startDeleteQueue(videos))
-                    .setNegativeButton("Cancel", null)
-                    .show();
+            if (item.getItemId() == 2) {
+                if (selectedKeys.size() != 1) return false;
+                VideoItem v = byKey.get(selectedKeys.iterator().next());
+                if (v != null) {
+                    showVideoMenu(v, selectionSurfaceVideos(), null, null);
+                }
+                return true;
+            }
+            return false;
         });
-        findViewById(R.id.btn_sel_cancel).setOnClickListener(v -> exitSelection());
+        menu.show();
+    }
+
+    /** The selected videos that are still in the library. */
+    private List<VideoItem> selectedVideos() {
+        List<VideoItem> videos = new ArrayList<>();
+        for (String key : selectedKeys) {
+            VideoItem item = byKey.get(key);
+            if (item != null) videos.add(item);
+        }
+        return videos;
+    }
+
+    private void confirmDeleteSelection() {
+        if (selectedKeys.isEmpty()) return;
+        final List<VideoItem> videos = selectedVideos();
+        new AlertDialog.Builder(this)
+                .setTitle("Delete " + videos.size()
+                        + (videos.size() == 1 ? " video?" : " videos?"))
+                .setMessage("The files will be permanently deleted "
+                        + "from this device.")
+                .setPositiveButton("Delete", (d, w) -> startDeleteQueue(videos))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Batch favourite toggle for the action bar: if every
+     *  selected video is already a favourite, un-favourite them
+     *  all; otherwise favourite them all. */
+    private void toggleSelectionFavorite() {
+        List<VideoItem> videos = selectedVideos();
+        if (videos.isEmpty()) return;
+        boolean allFav = true;
+        for (VideoItem v : videos) {
+            if (!db.isFavorite(v.key())) {
+                allFav = false;
+                break;
+            }
+        }
+        for (VideoItem v : videos) db.setFavorite(v.key(), !allFav);
+        Toast.makeText(this, !allFav ? "Added to favorites"
+                        : "Removed from favorites",
+                Toast.LENGTH_SHORT).show();
+        afterDataChange();
+        updateSelectionBar();
     }
 
     private void enterSelection(VideoItem first) {
@@ -1216,6 +1307,15 @@ public class MainActivity extends Activity {
         selectedKeys.clear();
         if (first != null) selectedKeys.add(first.key());
         selectionBar.setVisibility(View.VISIBLE);
+        // vc22: the floating action bar replaces the bottom
+        // navigation while selecting, so the two never collide;
+        // the mini player steps aside too (updateMiniPlayer
+        // honours `selecting`).
+        if (selectionActionBar != null) {
+            selectionActionBar.setVisibility(View.VISIBLE);
+        }
+        if (bottomNav != null) bottomNav.setVisibility(View.GONE);
+        updateMiniPlayer();
         updateSelectionBar();
         rebuildHome(); // collapses the list to All Videos while selecting
         pushSelectionToFolderAdapters();
@@ -1226,6 +1326,14 @@ public class MainActivity extends Activity {
         selecting = false;
         selectedKeys.clear();
         selectionBar.setVisibility(View.GONE);
+        if (selectionActionBar != null) {
+            selectionActionBar.setVisibility(View.GONE);
+        }
+        if (bottomNav != null) {
+            bottomNav.setVisibility(
+                    hasVideoPermission() ? View.VISIBLE : View.GONE);
+        }
+        updateMiniPlayer();
         rebuildHome();
         pushSelectionToFolderAdapters();
     }
@@ -1273,10 +1381,32 @@ public class MainActivity extends Activity {
     }
 
     private void updateSelectionBar() {
-        selCount.setText(selectedKeys.size() + " selected");
+        // Reference format: "1 / 9 Selected" — picked out of the
+        // surface currently on screen.
+        selCount.setText(selectedKeys.size() + " / "
+                + selectionSurfaceVideos().size() + " Selected");
+        // Rename works on one file: visibly disabled otherwise.
         boolean single = selectedKeys.size() == 1;
-        btnSelMore.setEnabled(single);
-        btnSelMore.setAlpha(single ? 1f : 0.4f);
+        if (btnSelRename != null) {
+            btnSelRename.setEnabled(single);
+            btnSelRename.setAlpha(single ? 1f : 0.35f);
+        }
+        // The favourite button lights up with the accent when
+        // every selected video is already a favourite (tapping
+        // then removes them all).
+        if (btnSelFav != null) {
+            boolean allFav = !selectedKeys.isEmpty();
+            for (String key : selectedKeys) {
+                if (!db.isFavorite(key)) {
+                    allFav = false;
+                    break;
+                }
+            }
+            btnSelFav.setImageTintList(
+                    android.content.res.ColorStateList.valueOf(allFav
+                            ? AppSettings.accentColorValue(this)
+                            : themeColor(R.attr.vyronTextPrimary)));
+        }
     }
 
     private void showAddSelectionToPlaylistDialog() {
@@ -1522,7 +1652,29 @@ public class MainActivity extends Activity {
 
     /** "Copy to folder…": SAF tree picker, then a byte copy into it. */
     private void startCopy(VideoItem v) {
-        copySource = v;
+        copySources.clear();
+        copySources.add(v);
+        launchCopyTreePicker();
+    }
+
+    /** Copy for the selection action bar (vc22): every selected
+     *  local file, copied one after another into the picked
+     *  folder. Same has-a-file rule as the single-video menu —
+     *  network streams have nothing to copy. */
+    private void startCopySelection() {
+        copySources.clear();
+        for (VideoItem v : selectedVideos()) {
+            if (v.path != null && !v.path.isEmpty()) copySources.add(v);
+        }
+        if (copySources.isEmpty()) {
+            Toast.makeText(this, "Nothing here can be copied",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        launchCopyTreePicker();
+    }
+
+    private void launchCopyTreePicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -1530,13 +1682,14 @@ public class MainActivity extends Activity {
         try {
             startActivityForResult(intent, REQ_TREE_COPY);
         } catch (Exception e) {
-            copySource = null;
+            copySources.clear();
             Toast.makeText(this, "No folder picker is available",
                     Toast.LENGTH_SHORT).show();
         }
     }
 
-    private void handleTreePicked(Intent data, final VideoItem v) {
+    private void handleTreePicked(Intent data,
+                                  final List<VideoItem> sources) {
         final Uri treeUri = data.getData();
         if (treeUri == null) return;
         int flags = data.getFlags()
@@ -1548,32 +1701,49 @@ public class MainActivity extends Activity {
             // The grant lasts for this session even if persisting fails.
         }
         copyDialog = new ProgressDialog(this);
-        copyDialog.setMessage("Copying " + v.title + "…");
+        copyDialog.setMessage(sources.size() == 1
+                ? "Copying " + sources.get(0).title + "…"
+                : "Copying " + sources.size() + " videos…");
         copyDialog.setCancelable(false);
         copyDialog.show();
         new Thread(() -> {
-            String copiedPath;
-            try {
-                copiedPath = copyIntoTree(treeUri, v);
-            } catch (Exception e) {
-                copiedPath = null;
+            int ok = 0;
+            final List<String> copiedPaths = new ArrayList<>();
+            for (VideoItem v : sources) {
+                try {
+                    String p = copyIntoTree(treeUri, v);
+                    if (p != null) {
+                        ok++;
+                        if (!p.isEmpty()) copiedPaths.add(p);
+                    }
+                } catch (Exception ignored) {
+                    // Counted as a failure below.
+                }
             }
-            final String result = copiedPath;
+            final int okCount = ok;
             runOnUiThread(() -> {
                 if (copyDialog != null) {
                     copyDialog.dismiss();
                     copyDialog = null;
                 }
-                if (result == null) {
-                    Toast.makeText(this, "Copy failed", Toast.LENGTH_SHORT).show();
+                if (okCount == 0) {
+                    Toast.makeText(this, "Copy failed",
+                            Toast.LENGTH_SHORT).show();
                     return;
                 }
-                Toast.makeText(this, "Copied to the chosen folder",
-                        Toast.LENGTH_SHORT).show();
-                if (!result.isEmpty()) {
-                    // Register the copy so it joins the library right away.
+                // Name collisions: the documents provider renames
+                // instead of overwriting ("video (1).mp4") — see
+                // copyIntoTree — so every copy lands as its own file.
+                Toast.makeText(this, sources.size() == 1
+                                ? "Copied to the chosen folder"
+                                : "Copied " + okCount + " of " + sources.size()
+                                        + " videos to the chosen folder",
+                        Toast.LENGTH_LONG).show();
+                if (selecting) exitSelection();
+                if (!copiedPaths.isEmpty()) {
+                    // Register the copies so they join the library right away.
                     MediaScannerConnection.scanFile(this,
-                            new String[]{result}, null,
+                            copiedPaths.toArray(new String[0]), null,
                             (path, uri) -> runOnUiThread(this::afterFileChange));
                 }
             });
@@ -1676,10 +1846,10 @@ public class MainActivity extends Activity {
                         Toast.LENGTH_SHORT).show();
             }
         } else if (requestCode == REQ_TREE_COPY) {
-            VideoItem v = copySource;
-            copySource = null;
-            if (resultCode == RESULT_OK && data != null && v != null) {
-                handleTreePicked(data, v);
+            List<VideoItem> sources = new ArrayList<>(copySources);
+            copySources.clear();
+            if (resultCode == RESULT_OK && data != null && !sources.isEmpty()) {
+                handleTreePicked(data, sources);
             }
         } else if (requestCode == REQ_EXPORT_DOC) {
             if (resultCode == RESULT_OK && data != null
@@ -2946,7 +3116,7 @@ public class MainActivity extends Activity {
             TextView newBadge = convertView.findViewById(R.id.new_badge);
             android.widget.ProgressBar progress =
                     convertView.findViewById(R.id.row_progress);
-            CheckBox check = convertView.findViewById(R.id.row_check);
+            TextView selBadge = convertView.findViewById(R.id.sel_badge);
             thumb.setImageResource(R.drawable.ic_audio_track);
             thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             title.setText(a.title);
@@ -2961,7 +3131,7 @@ public class MainActivity extends Activity {
             favStar.setVisibility(View.GONE);
             newBadge.setVisibility(View.GONE);
             progress.setVisibility(View.GONE);
-            check.setVisibility(View.GONE);
+            selBadge.setVisibility(View.GONE);
             return convertView;
         }
     }
@@ -3309,7 +3479,9 @@ public class MainActivity extends Activity {
     private void updateMiniPlayer() {
         if (miniPlayer == null) return;
         PlaybackService.Session s = PlaybackService.session();
-        if (!PlaybackService.isActive() || s == null) {
+        // vc22: while selecting, the floating action bar owns the
+        // bottom edge — the mini player stays out of its way.
+        if (!PlaybackService.isActive() || s == null || selecting) {
             miniPlayer.setVisibility(View.GONE);
             return;
         }

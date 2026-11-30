@@ -75,7 +75,16 @@ public class SmbActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Theme pattern (vc22 audit fix): same gap as the
+        // duplicates screen — Light theme, high contrast and the
+        // accent/dynamic/seasonal tint now land here too.
+        boolean light = AppSettings.isLightTheme(this);
+        setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        if (!light && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
+        getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         int index = getIntent().getIntExtra(EXTRA_INDEX, -1);
         List<AppSettings.SmbLocation> locations = AppSettings.smbLocations(this);
         if (index < 0 || index >= locations.size()) {
