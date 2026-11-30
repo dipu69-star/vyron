@@ -12,6 +12,12 @@
         <item name="vyronDivider">@color/divider</item>
         <item name="vyronProgressTrack">@color/progress_track</item>
         <item name="vyronAccent">@color/accent_cyan</item>
+        <item name="vyronGlassTop">@color/glass_top_dark</item>
+        <item name="vyronGlassBottom">@color/glass_bottom_dark</item>
+        <item name="vyronGlassStroke">@color/glass_stroke_dark</item>
+        <item name="vyronNavFill">@color/nav_fill_dark</item>
+        <item name="vyronDialogBg">@color/dialog_bg_dark</item>
+        <item name="android:alertDialogTheme">@style/VyronDialogDark</item>
     </style>
 
     <style name="AppThemeLight" parent="android:Theme.Material.Light.NoActionBar">
@@ -28,6 +34,12 @@
         <item name="vyronDivider">@color/divider_light</item>
         <item name="vyronProgressTrack">@color/progress_track_light</item>
         <item name="vyronAccent">@color/accent_cyan</item>
+        <item name="vyronGlassTop">@color/glass_top_light</item>
+        <item name="vyronGlassBottom">@color/glass_bottom_light</item>
+        <item name="vyronGlassStroke">@color/glass_stroke_light</item>
+        <item name="vyronNavFill">@color/nav_fill_light</item>
+        <item name="vyronDialogBg">@color/dialog_bg_light</item>
+        <item name="android:alertDialogTheme">@style/VyronDialogLight</item>
     </style>
 
     <style name="PlayerTheme" parent="android:Theme.Material.NoActionBar">
@@ -37,6 +49,23 @@
         <item name="android:colorAccent">@color/accent_teal</item>
         <item name="android:windowFullscreen">true</item>
         <item name="vyronAccent">@color/accent_cyan</item>
+        <item name="vyronGlassTop">@color/glass_top_dark</item>
+        <item name="vyronGlassBottom">@color/glass_bottom_dark</item>
+        <item name="vyronGlassStroke">@color/glass_stroke_dark</item>
+        <item name="vyronNavFill">@color/nav_fill_dark</item>
+        <item name="vyronDialogBg">@color/dialog_bg_dark</item>
+        <item name="android:alertDialogTheme">@style/VyronDialogDark</item>
+    </style>
+
+    <!-- Dialogs (2.6): platform dialog themes with a rounded glass
+         window background, so AlertDialogs match the rest of the UI.
+         Text and button colours stay the platform's. -->
+    <style name="VyronDialogDark" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_glass_dark</item>
+    </style>
+
+    <style name="VyronDialogLight" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_glass_light</item>
     </style>
 
     <!-- Accent overlays (2.1): applied on top of the activity theme at
