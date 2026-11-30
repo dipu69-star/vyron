@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Theme-switchable palette for the library screens (dark / light).
+         The player itself is always black and does not use these. -->
+    <attr name="vyronBg" format="color" />
+    <attr name="vyronSurface" format="color" />
+    <attr name="vyronTextPrimary" format="color" />
+    <attr name="vyronTextSecondary" format="color" />
+    <attr name="vyronDivider" format="color" />
+    <attr name="vyronProgressTrack" format="color" />
+</resources>
