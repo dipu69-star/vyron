@@ -11,6 +11,20 @@
     <color name="accent_cyan">#1DB9A3</color>
     <color name="accent_purple">#9D6BF5</color>
     <color name="accent_blue">#4D8DFF</color>
+    <!-- Seasonal accent tints (3.4): applied app-wide while a
+         seasonal mode is in force, overriding the manual accent. -->
+    <color name="season_winter">#5FB8D9</color>
+    <color name="season_summer">#F0A832</color>
+    <color name="season_monsoon">#4E9CA6</color>
+    <color name="season_autumn">#D96C33</color>
+    <color name="season_spring">#69B86B</color>
+
+    <!-- High-contrast dark (3.4): pure black surfaces. -->
+    <color name="bg_black">#000000</color>
+    <color name="bg_item_black">#0B0B0B</color>
+    <color name="nav_fill_black">#F5000000</color>
+    <color name="dialog_bg_black">#FA000000</color>
+
     <color name="text_primary">#F2F7F7</color>
     <color name="text_secondary">#9FB8BA</color>
     <color name="progress_track">#2A4448</color>

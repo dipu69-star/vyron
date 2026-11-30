@@ -29,16 +29,19 @@ import java.util.Set;
 public class VideoAdapter extends BaseAdapter {
 
     private final LayoutInflater inflater;
+    private final Context appContext;
     private final int accentColor;
     private final List<VideoItem> all = new ArrayList<>();
     private final List<VideoItem> shown = new ArrayList<>();
     private Map<String, VyronDb.State> states = new HashMap<>();
+    private String lastPlayedKey;
     private String query = "";
     private boolean selecting = false;
     private Set<String> selected = new HashSet<>();
 
     public VideoAdapter(Context context) {
         this.inflater = LayoutInflater.from(context);
+        this.appContext = context.getApplicationContext();
         TypedValue tv = new TypedValue();
         this.accentColor = context.getTheme().resolveAttribute(R.attr.vyronAccent, tv, true)
                 ? tv.data : Color.MAGENTA;
@@ -64,6 +67,7 @@ public class VideoAdapter extends BaseAdapter {
 
     public void setStates(Map<String, VyronDb.State> newStates) {
         states = newStates != null ? newStates : new HashMap<>();
+        lastPlayedKey = GridAdapter.lastPlayedKeyOf(states);
         notifyDataSetChanged();
     }
 
@@ -113,6 +117,7 @@ public class VideoAdapter extends BaseAdapter {
         TextView favStar;
         ProgressBar progress;
         TextView newBadge;
+        TextView lastPlayedBadge;
         CheckBox check;
     }
 
@@ -128,6 +133,7 @@ public class VideoAdapter extends BaseAdapter {
             h.favStar = convertView.findViewById(R.id.fav_star);
             h.progress = convertView.findViewById(R.id.row_progress);
             h.newBadge = convertView.findViewById(R.id.new_badge);
+            h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
             h.check = convertView.findViewById(R.id.row_check);
             convertView.setTag(h);
         } else {
@@ -148,7 +154,10 @@ public class VideoAdapter extends BaseAdapter {
 
         VyronDb.State st = states.get(v.key());
         h.favStar.setVisibility(st != null && st.favorite ? View.VISIBLE : View.GONE);
-        h.newBadge.setVisibility(GridAdapter.isNew(st) ? View.VISIBLE : View.GONE);
+        h.newBadge.setVisibility(GridAdapter.isNewlyAdded(v,
+                AppSettings.newDays(appContext)) ? View.VISIBLE : View.GONE);
+        h.lastPlayedBadge.setVisibility(AppSettings.markLastPlayed(appContext)
+                && v.key().equals(lastPlayedKey) ? View.VISIBLE : View.GONE);
 
         // Watched-progress bar from the database state.
         long pos = st != null ? st.position : 0;

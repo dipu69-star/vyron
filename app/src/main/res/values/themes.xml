@@ -87,4 +87,58 @@
         <item name="vyronAccent">@color/accent_cyan</item>
         <item name="android:colorAccent">@color/accent_cyan</item>
     </style>
+
+    <!-- High-contrast dark overlay (3.4): applied on top of the dark
+         theme when the user turns it on — window/surface/nav/dialog
+         backgrounds go pure black. -->
+    <style name="HighContrastDark">
+        <item name="android:windowBackground">@color/bg_black</item>
+        <item name="android:statusBarColor">@color/bg_black</item>
+        <item name="android:navigationBarColor">@color/bg_black</item>
+        <item name="vyronBg">@color/bg_black</item>
+        <item name="vyronSurface">@color/bg_item_black</item>
+        <item name="vyronNavFill">@color/nav_fill_black</item>
+        <item name="vyronDialogBg">@color/dialog_bg_black</item>
+    </style>
+
+    <!-- Dynamic color overlays (3.4, Android 12+): the accent comes
+         from the system's wallpaper-derived palette. The android
+         system colors only exist on API 31+, and these styles are
+         only ever applied there (AppSettings.accentStyleRes). -->
+    <style name="DynamicAccentDark">
+        <item name="vyronAccent">@android:color/system_accent1_300</item>
+        <item name="android:colorAccent">@android:color/system_accent1_300</item>
+    </style>
+
+    <style name="DynamicAccentLight">
+        <item name="vyronAccent">@android:color/system_accent1_600</item>
+        <item name="android:colorAccent">@android:color/system_accent1_600</item>
+    </style>
+
+    <!-- Seasonal accent overlays (3.4): one per season, applied
+         app-wide while that season is in force. -->
+    <style name="SeasonAccentWinter">
+        <item name="vyronAccent">@color/season_winter</item>
+        <item name="android:colorAccent">@color/season_winter</item>
+    </style>
+
+    <style name="SeasonAccentSummer">
+        <item name="vyronAccent">@color/season_summer</item>
+        <item name="android:colorAccent">@color/season_summer</item>
+    </style>
+
+    <style name="SeasonAccentMonsoon">
+        <item name="vyronAccent">@color/season_monsoon</item>
+        <item name="android:colorAccent">@color/season_monsoon</item>
+    </style>
+
+    <style name="SeasonAccentAutumn">
+        <item name="vyronAccent">@color/season_autumn</item>
+        <item name="android:colorAccent">@color/season_autumn</item>
+    </style>
+
+    <style name="SeasonAccentSpring">
+        <item name="vyronAccent">@color/season_spring</item>
+        <item name="android:colorAccent">@color/season_spring</item>
+    </style>
 </resources>

@@ -85,6 +85,45 @@ public final class BackupJson {
                 AppSettings.glassIntensity(context));
         settings.put("player", player);
         settings.put("subOffsetPct", AppSettings.subOffsetPct(context));
+        // Category-page settings (3.4), under one sub-object so older
+        // builds importing this backup simply ignore them.
+        JSONObject v34 = new JSONObject();
+        v34.put("highContrast", AppSettings.highContrastDark(context));
+        v34.put("dynamicColor", AppSettings.dynamicColor(context));
+        v34.put("markLastPlayed", AppSettings.markLastPlayed(context));
+        v34.put("newDays", AppSettings.newDays(context));
+        v34.put("watchHistory", AppSettings.watchHistory(context));
+        v34.put("netWatchHistory", AppSettings.netWatchHistory(context));
+        v34.put("thumbPosition", AppSettings.thumbPosition(context));
+        v34.put("controllerTimeoutSec",
+                AppSettings.controllerTimeoutSec(context));
+        v34.put("rememberBrightness", AppSettings.rememberBrightness(context));
+        v34.put("rememberSelections", AppSettings.rememberSelections(context));
+        v34.put("screenOrientation", AppSettings.screenOrientation(context));
+        v34.put("seekSens", AppSettings.seekSens(context));
+        v34.put("brightnessSens", AppSettings.brightnessSens(context));
+        v34.put("volumeSens", AppSettings.volumeSens(context));
+        v34.put("gestPan", AppSettings.gestPan(context));
+        v34.put("gestLongPress", AppSettings.gestLongPress(context));
+        v34.put("doubleTapAction", AppSettings.doubleTapAction(context));
+        v34.put("requireAudioFocus", AppSettings.requireAudioFocus(context));
+        v34.put("pauseOnDisconnect", AppSettings.pauseOnDisconnect(context));
+        v34.put("systemVolumePanel", AppSettings.systemVolumePanel(context));
+        v34.put("volumeBoost", AppSettings.volumeBoost(context));
+        v34.put("prefAudioLang", AppSettings.prefAudioLang(context));
+        v34.put("prefSubLang", AppSettings.prefSubLang(context));
+        v34.put("subEncoding", AppSettings.subEncoding(context));
+        v34.put("subBold", AppSettings.subBold(context));
+        v34.put("subBgOn", AppSettings.subBgOn(context));
+        v34.put("embeddedStyles", AppSettings.embeddedStyles(context));
+        v34.put("hwDecode", AppSettings.hwDecode(context));
+        v34.put("minimalUi", AppSettings.minimalUi(context));
+        JSONArray excluded = new JSONArray();
+        for (String f : AppSettings.excludedFolders(context)) {
+            excluded.put(f);
+        }
+        v34.put("excludedFolders", excluded);
+        settings.put("v34", v34);
         // Deliberately NOT included: the subtitle font name (the font
         // file itself lives in private storage and is not portable),
         // the app-lock PIN, and server passwords / Jellyfin tokens.
@@ -249,8 +288,18 @@ public final class BackupJson {
 
     private static void applySettings(Context context, JSONObject s) {
         if (s.has("theme")) {
-            AppSettings.setLightTheme(context,
-                    "light".equals(s.optString("theme")));
+            // 3.4: the stored value may be "system" as well as the
+            // classic "light"/"dark"; accept all three verbatim.
+            String t = s.optString("theme");
+            boolean known = false;
+            for (String k : AppSettings.THEME_KEYS) {
+                if (k.equals(t)) known = true;
+            }
+            if (known) {
+                AppSettings.setThemeMode(context, t);
+            } else {
+                AppSettings.setLightTheme(context, "light".equals(t));
+            }
         }
         if (s.has("accent")) {
             String a = s.optString("accent");
@@ -346,6 +395,137 @@ public final class BackupJson {
         if (s.has("subOffsetPct")) {
             AppSettings.setSubOffsetPct(context,
                     (float) s.optDouble("subOffsetPct", 0));
+        }
+        // Category-page settings (3.4); absent in older backups,
+        // which simply keep the current/default values.
+        JSONObject v34 = s.optJSONObject("v34");
+        if (v34 != null) {
+            if (v34.has("highContrast")) {
+                AppSettings.setHighContrastDark(context,
+                        v34.optBoolean("highContrast"));
+            }
+            if (v34.has("dynamicColor")) {
+                AppSettings.setDynamicColor(context,
+                        v34.optBoolean("dynamicColor"));
+            }
+            if (v34.has("markLastPlayed")) {
+                AppSettings.setMarkLastPlayed(context,
+                        v34.optBoolean("markLastPlayed"));
+            }
+            if (v34.has("newDays")) {
+                AppSettings.setNewDays(context, v34.optInt("newDays", 7));
+            }
+            if (v34.has("watchHistory")) {
+                AppSettings.setWatchHistory(context,
+                        v34.optBoolean("watchHistory"));
+            }
+            if (v34.has("netWatchHistory")) {
+                AppSettings.setNetWatchHistory(context,
+                        v34.optBoolean("netWatchHistory"));
+            }
+            if (v34.has("thumbPosition")) {
+                AppSettings.setThumbPosition(context,
+                        v34.optInt("thumbPosition", 1));
+            }
+            if (v34.has("controllerTimeoutSec")) {
+                AppSettings.setControllerTimeoutSec(context,
+                        v34.optInt("controllerTimeoutSec", 3));
+            }
+            if (v34.has("rememberBrightness")) {
+                AppSettings.setRememberBrightness(context,
+                        v34.optBoolean("rememberBrightness"));
+            }
+            if (v34.has("rememberSelections")) {
+                AppSettings.setRememberSelections(context,
+                        v34.optBoolean("rememberSelections"));
+            }
+            if (v34.has("screenOrientation")) {
+                AppSettings.setScreenOrientation(context,
+                        v34.optInt("screenOrientation", 0));
+            }
+            if (v34.has("seekSens")) {
+                AppSettings.setSeekSens(context,
+                        (float) v34.optDouble("seekSens", 0.5));
+            }
+            if (v34.has("brightnessSens")) {
+                AppSettings.setBrightnessSens(context,
+                        (float) v34.optDouble("brightnessSens", 0.5));
+            }
+            if (v34.has("volumeSens")) {
+                AppSettings.setVolumeSens(context,
+                        (float) v34.optDouble("volumeSens", 0.5));
+            }
+            if (v34.has("gestPan")) {
+                AppSettings.setGestPan(context, v34.optBoolean("gestPan"));
+            }
+            if (v34.has("gestLongPress")) {
+                AppSettings.setGestLongPress(context,
+                        v34.optBoolean("gestLongPress"));
+            }
+            if (v34.has("doubleTapAction")) {
+                AppSettings.setDoubleTapAction(context,
+                        v34.optInt("doubleTapAction", 0));
+            }
+            if (v34.has("requireAudioFocus")) {
+                AppSettings.setRequireAudioFocus(context,
+                        v34.optBoolean("requireAudioFocus"));
+            }
+            if (v34.has("pauseOnDisconnect")) {
+                AppSettings.setPauseOnDisconnect(context,
+                        v34.optBoolean("pauseOnDisconnect"));
+            }
+            if (v34.has("systemVolumePanel")) {
+                AppSettings.setSystemVolumePanel(context,
+                        v34.optBoolean("systemVolumePanel"));
+            }
+            if (v34.has("volumeBoost")) {
+                AppSettings.setVolumeBoost(context,
+                        v34.optBoolean("volumeBoost"));
+            }
+            if (v34.has("prefAudioLang")) {
+                AppSettings.setPrefAudioLang(context,
+                        v34.optString("prefAudioLang", ""));
+            }
+            if (v34.has("prefSubLang")) {
+                AppSettings.setPrefSubLang(context,
+                        v34.optString("prefSubLang", ""));
+            }
+            if (v34.has("subEncoding")) {
+                String enc = v34.optString("subEncoding", "auto");
+                for (String k : AppSettings.SUB_ENCODING_KEYS) {
+                    if (k.equals(enc)) {
+                        AppSettings.setSubEncoding(context, enc);
+                    }
+                }
+            }
+            if (v34.has("subBold")) {
+                AppSettings.setSubBold(context, v34.optBoolean("subBold"));
+            }
+            if (v34.has("subBgOn")) {
+                AppSettings.setSubBgOn(context, v34.optBoolean("subBgOn"));
+            }
+            if (v34.has("embeddedStyles")) {
+                AppSettings.setEmbeddedStyles(context,
+                        v34.optBoolean("embeddedStyles"));
+            }
+            if (v34.has("hwDecode")) {
+                AppSettings.setHwDecode(context, v34.optInt("hwDecode", 0));
+            }
+            if (v34.has("minimalUi")) {
+                AppSettings.setMinimalUi(context,
+                        v34.optBoolean("minimalUi"));
+            }
+            if (v34.has("excludedFolders")) {
+                JSONArray arr = v34.optJSONArray("excludedFolders");
+                if (arr != null) {
+                    java.util.Set<String> set = new java.util.HashSet<>();
+                    for (int i = 0; i < arr.length(); i++) {
+                        String f = arr.optString(i, "");
+                        if (!f.isEmpty()) set.add(f);
+                    }
+                    AppSettings.setExcludedFolders(context, set);
+                }
+            }
         }
     }
 

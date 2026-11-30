@@ -16,7 +16,9 @@ public final class AppSettings {
 
     private static final String PREFS = "vyron_settings";
 
-    private static final String KEY_THEME = "theme";               // "dark" | "light"
+    private static final String KEY_THEME = "theme";               // "system" | "dark" | "light"
+    private static final String KEY_HIGH_CONTRAST = "high_contrast_dark"; // boolean (3.4)
+    private static final String KEY_DYNAMIC_COLOR = "dynamic_color";      // boolean (3.4)
     private static final String KEY_DEFAULT_SPEED = "default_speed"; // float
     private static final String KEY_SEEK_SECONDS = "seek_seconds";   // int
     private static final String KEY_AUTOPLAY = "autoplay_next";      // boolean
@@ -38,6 +40,10 @@ public final class AppSettings {
     public static final String ACCENT_PURPLE = "purple";
     public static final String ACCENT_BLUE = "blue";
     public static final String ACCENT_CYAN = "cyan";
+    public static final String[] ACCENT_KEYS =
+            {ACCENT_PURPLE, ACCENT_BLUE, ACCENT_CYAN};
+    public static final String[] ACCENT_LABELS =
+            {"Purple", "Blue", "Cyan"};
 
     /** Speed choices offered in Settings (player itself supports 0.25x–4x). */
     public static final float[] SETTING_SPEEDS = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
@@ -50,12 +56,63 @@ public final class AppSettings {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    // ------------------------------------------------------------------
+    // Theme mode (3.4): System default / Light / Dark. Stored values
+    // from before 3.4 are "light"/"dark" and stay valid; "system"
+    // resolves through the device's night mode. The default for a
+    // fresh install remains Dark, as it has always been.
+    // ------------------------------------------------------------------
+
+    public static final String THEME_SYSTEM = "system";
+    public static final String THEME_LIGHT = "light";
+    public static final String THEME_DARK = "dark";
+    public static final String[] THEME_KEYS =
+            {THEME_SYSTEM, THEME_LIGHT, THEME_DARK};
+    public static final String[] THEME_LABELS =
+            {"System default", "Light", "Dark"};
+
+    public static String themeMode(Context c) {
+        String v = prefs(c).getString(KEY_THEME, THEME_DARK);
+        for (String k : THEME_KEYS) {
+            if (k.equals(v)) return k;
+        }
+        return THEME_DARK;
+    }
+
+    public static void setThemeMode(Context c, String mode) {
+        prefs(c).edit().putString(KEY_THEME, mode).apply();
+    }
+
+    /** The theme actually in force (System resolved via night mode). */
     public static boolean isLightTheme(Context c) {
-        return "light".equals(prefs(c).getString(KEY_THEME, "dark"));
+        String mode = themeMode(c);
+        if (THEME_LIGHT.equals(mode)) return true;
+        if (THEME_DARK.equals(mode)) return false;
+        int ui = c.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return ui != android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
     public static void setLightTheme(Context c, boolean light) {
-        prefs(c).edit().putString(KEY_THEME, light ? "light" : "dark").apply();
+        setThemeMode(c, light ? THEME_LIGHT : THEME_DARK);
+    }
+
+    /** Pure-black dark theme (3.4): only affects the dark theme. */
+    public static boolean highContrastDark(Context c) {
+        return prefs(c).getBoolean(KEY_HIGH_CONTRAST, false);
+    }
+
+    public static void setHighContrastDark(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_HIGH_CONTRAST, on).apply();
+    }
+
+    /** Wallpaper-derived accent (3.4), Android 12+ only. */
+    public static boolean dynamicColor(Context c) {
+        return prefs(c).getBoolean(KEY_DYNAMIC_COLOR, false);
+    }
+
+    public static void setDynamicColor(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_DYNAMIC_COLOR, on).apply();
     }
 
     public static float defaultSpeed(Context c) {
@@ -154,12 +211,55 @@ public final class AppSettings {
         }
     }
 
-    /** Overlay style re-tinting ?attr/vyronAccent for the chosen accent. */
+    /**
+     * Overlay style re-tinting ?attr/vyronAccent for the accent in
+     * force (3.4). Precedence: Dynamic color (Android 12+, when the
+     * user turned it on) wins; below that, an active seasonal mode's
+     * tint overrides the manual accent; otherwise the manual accent
+     * the user picked rules.
+     */
     public static int accentStyleRes(Context c) {
+        if (dynamicColor(c)
+                && android.os.Build.VERSION.SDK_INT
+                        >= android.os.Build.VERSION_CODES.S) {
+            return isLightTheme(c) ? R.style.DynamicAccentLight
+                    : R.style.DynamicAccentDark;
+        }
+        String season = seasonEffective(c);
+        if (!SEASON_OFF.equals(season)) {
+            switch (season) {
+                case SEASON_WINTER: return R.style.SeasonAccentWinter;
+                case SEASON_SUMMER: return R.style.SeasonAccentSummer;
+                case SEASON_MONSOON: return R.style.SeasonAccentMonsoon;
+                case SEASON_AUTUMN: return R.style.SeasonAccentAutumn;
+                case SEASON_SPRING: return R.style.SeasonAccentSpring;
+                default: break;
+            }
+        }
         switch (accent(c)) {
             case ACCENT_PURPLE: return R.style.AccentPurple;
             case ACCENT_BLUE: return R.style.AccentBlue;
             default: return R.style.AccentCyan;
+        }
+    }
+
+    /** The accent colour in force as a raw ARGB int (same precedence). */
+    public static int accentColorValue(Context c) {
+        if (dynamicColor(c)
+                && android.os.Build.VERSION.SDK_INT
+                        >= android.os.Build.VERSION_CODES.S) {
+            return c.getColor(isLightTheme(c)
+                    ? android.R.color.system_accent1_600
+                    : android.R.color.system_accent1_300);
+        }
+        String season = seasonEffective(c);
+        if (!SEASON_OFF.equals(season)) {
+            return seasonAccentColor(season);
+        }
+        switch (accent(c)) {
+            case ACCENT_PURPLE: return c.getColor(R.color.accent_purple);
+            case ACCENT_BLUE: return c.getColor(R.color.accent_blue);
+            default: return c.getColor(R.color.accent_cyan);
         }
     }
 
@@ -434,10 +534,25 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
-    // Season effects (2.6): a decorative particle overlay on the
-    // library screens (MainActivity only, never over video).
-    // "auto" follows the calendar with a Bangladesh mapping:
-    // winter from November to February, summer the rest of the year.
+    // Seasonal mode (2.6 as "Season effects", expanded in 3.4): a
+    // decorative particle overlay on the library screens
+    // (MainActivity only, never over video) plus a seasonal accent
+    // tint applied app-wide. Each season has its own particles and
+    // tint: Winter = falling snow / icy blue, Summer = rising
+    // embers / warm amber, Monsoon = rain streaks / teal grey-blue,
+    // Autumn = falling leaves / rust orange, Spring = drifting
+    // petals / fresh green. The tint overrides the manual accent
+    // while a season is in force (see accentStyleRes); with the
+    // mode Off, the manual accent rules again.
+    //
+    // "auto" follows the Bangladesh six-season calendar, mapped to
+    // month boundaries (mid-month splits kept as day-of-month
+    // checks): Summer mid-Apr–mid-Jun, Monsoon mid-Jun–mid-Aug,
+    // Autumn mid-Aug–mid-Dec (Late Autumn folds into Autumn),
+    // Winter mid-Dec–mid-Feb, Spring mid-Feb–mid-Apr.
+    //
+    // Migration: the stored values from 2.6 ("auto"/"winter"/
+    // "summer"/"off") are unchanged keys and carry over as-is.
     // ------------------------------------------------------------------
 
     private static final String KEY_SEASON = "season_effect";
@@ -445,12 +560,53 @@ public final class AppSettings {
     public static final String SEASON_AUTO = "auto";
     public static final String SEASON_WINTER = "winter";
     public static final String SEASON_SUMMER = "summer";
+    public static final String SEASON_MONSOON = "monsoon";
+    public static final String SEASON_AUTUMN = "autumn";
+    public static final String SEASON_SPRING = "spring";
     public static final String SEASON_OFF = "off";
 
     public static final String[] SEASON_KEYS =
-            {SEASON_AUTO, SEASON_WINTER, SEASON_SUMMER, SEASON_OFF};
+            {SEASON_AUTO, SEASON_SUMMER, SEASON_MONSOON, SEASON_AUTUMN,
+                    SEASON_WINTER, SEASON_SPRING, SEASON_OFF};
     public static final String[] SEASON_LABELS =
-            {"Auto", "Winter", "Summer", "Off"};
+            {"Auto", "Summer", "Monsoon (Rainy)", "Autumn", "Winter",
+                    "Spring", "Off"};
+
+    /** Display name of one concrete season key (never "auto"/"off"). */
+    public static String seasonName(String key) {
+        switch (key) {
+            case SEASON_WINTER: return "Winter";
+            case SEASON_SUMMER: return "Summer";
+            case SEASON_MONSOON: return "Monsoon";
+            case SEASON_AUTUMN: return "Autumn";
+            case SEASON_SPRING: return "Spring";
+            default: return "";
+        }
+    }
+
+    /** Short description of a season's particles + tint, for summaries. */
+    public static String seasonEffectLabel(String key) {
+        switch (key) {
+            case SEASON_WINTER: return "snow · icy blue accent";
+            case SEASON_SUMMER: return "embers · amber accent";
+            case SEASON_MONSOON: return "rain · teal accent";
+            case SEASON_AUTUMN: return "leaves · rust accent";
+            case SEASON_SPRING: return "petals · green accent";
+            default: return "";
+        }
+    }
+
+    /** The seasonal accent colour for a concrete season key. */
+    public static int seasonAccentColor(String key) {
+        switch (key) {
+            case SEASON_WINTER: return 0xFF5FB8D9;
+            case SEASON_SUMMER: return 0xFFF0A832;
+            case SEASON_MONSOON: return 0xFF4E9CA6;
+            case SEASON_AUTUMN: return 0xFFD96C33;
+            case SEASON_SPRING: return 0xFF69B86B;
+            default: return 0xFF1DB9A3;
+        }
+    }
 
     /** What the user picked: one of the SEASON_* keys. */
     public static String seasonChoice(Context c) {
@@ -473,19 +629,46 @@ public final class AppSettings {
         return SEASON_LABELS[0];
     }
 
-    /** The effect in force right now: SEASON_WINTER, SEASON_SUMMER or SEASON_OFF. */
+    /**
+     * The season in force right now: the manual choice, or — for
+     * Auto — the Bangladesh six-season calendar (see the section
+     * comment for the mapping; season changes land on the 15th of
+     * the boundary months, the usual "mid-month" reading).
+     */
     public static String seasonEffective(Context c) {
         String choice = seasonChoice(c);
-        if (SEASON_WINTER.equals(choice) || SEASON_SUMMER.equals(choice)
-                || SEASON_OFF.equals(choice)) {
+        if (!SEASON_AUTO.equals(choice)) {
             return choice;
         }
-        int month = Calendar.getInstance().get(Calendar.MONTH); // 0-based
-        boolean winter = month == Calendar.NOVEMBER
-                || month == Calendar.DECEMBER
-                || month == Calendar.JANUARY
-                || month == Calendar.FEBRUARY;
-        return winter ? SEASON_WINTER : SEASON_SUMMER;
+        Calendar now = Calendar.getInstance();
+        int month = now.get(Calendar.MONTH); // 0-based
+        int day = now.get(Calendar.DAY_OF_MONTH);
+        switch (month) {
+            case Calendar.JANUARY:
+                return SEASON_WINTER;
+            case Calendar.FEBRUARY:
+                return day < 15 ? SEASON_WINTER : SEASON_SPRING;
+            case Calendar.MARCH:
+                return SEASON_SPRING;
+            case Calendar.APRIL:
+                return day < 15 ? SEASON_SPRING : SEASON_SUMMER;
+            case Calendar.MAY:
+                return SEASON_SUMMER;
+            case Calendar.JUNE:
+                return day < 15 ? SEASON_SUMMER : SEASON_MONSOON;
+            case Calendar.JULY:
+                return SEASON_MONSOON;
+            case Calendar.AUGUST:
+                return day < 15 ? SEASON_MONSOON : SEASON_AUTUMN;
+            case Calendar.SEPTEMBER:
+            case Calendar.OCTOBER:
+            case Calendar.NOVEMBER:
+                return SEASON_AUTUMN;
+            case Calendar.DECEMBER:
+                return day < 15 ? SEASON_AUTUMN : SEASON_WINTER;
+            default:
+                return SEASON_WINTER;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -905,5 +1088,408 @@ public final class AppSettings {
             prefs(c).edit().putString(KEY_SMB_LOCATIONS, arr.toString()).apply();
         } catch (Exception ignored) {
         }
+    }
+
+    // ==================================================================
+    // 3.4: the category-page Settings. Every key below is written by
+    // the Settings pages (SettingsPages) and read at the exact place
+    // the behaviour happens. Defaults preserve the behaviour users
+    // already have wherever the behaviour already existed.
+    // ==================================================================
+
+    // ---- Media library ----
+
+    /** Highlight the most recently played video in the lists. */
+    public static boolean markLastPlayed(Context c) {
+        return prefs(c).getBoolean("mark_last_played", true);
+    }
+
+    public static void setMarkLastPlayed(Context c, boolean on) {
+        prefs(c).edit().putBoolean("mark_last_played", on).apply();
+    }
+
+    /** Days a video counts as newly added (NEW badge); 0 = off. */
+    public static int newDays(Context c) {
+        int v = prefs(c).getInt("new_days", 7);
+        return Math.max(0, Math.min(30, v));
+    }
+
+    public static void setNewDays(Context c, int days) {
+        int v = Math.max(0, Math.min(30, days));
+        prefs(c).edit().putInt("new_days", v).apply();
+    }
+
+    /** Folder paths (parent directories) hidden from the library scan. */
+    public static java.util.Set<String> excludedFolders(Context c) {
+        java.util.Set<String> s = prefs(c).getStringSet("excluded_folders", null);
+        return s == null ? new java.util.HashSet<>()
+                : new java.util.HashSet<>(s);
+    }
+
+    public static void setExcludedFolders(Context c,
+                                          java.util.Set<String> folders) {
+        prefs(c).edit().putStringSet("excluded_folders",
+                new java.util.HashSet<>(folders)).apply();
+    }
+
+    /** Record plays into the watch history (Continue Watching etc.). */
+    public static boolean watchHistory(Context c) {
+        return prefs(c).getBoolean("watch_history", true);
+    }
+
+    public static void setWatchHistory(Context c, boolean on) {
+        prefs(c).edit().putBoolean("watch_history", on).apply();
+    }
+
+    /** Record network streams into the Network tab's history list. */
+    public static boolean netWatchHistory(Context c) {
+        return prefs(c).getBoolean("net_watch_history", true);
+    }
+
+    public static void setNetWatchHistory(Context c, boolean on) {
+        prefs(c).edit().putBoolean("net_watch_history", on).apply();
+    }
+
+    public static final int THUMB_BEGINNING = 0;
+    public static final int THUMB_MIDDLE = 1;
+    public static final String[] THUMB_LABELS =
+            {"Beginning (10%)", "Middle (50%)"};
+    public static final float[] THUMB_FRACTIONS = {0.10f, 0.50f};
+
+    /**
+     * Where VYRON takes the frame when it has to generate a video
+     * thumbnail itself (the system has none — see Thumbs). System
+     * thumbnails are unaffected: Android picks those frames.
+     */
+    public static int thumbPosition(Context c) {
+        int v = prefs(c).getInt("thumb_position", THUMB_MIDDLE);
+        return v == THUMB_BEGINNING ? THUMB_BEGINNING : THUMB_MIDDLE;
+    }
+
+    public static void setThumbPosition(Context c, int pos) {
+        prefs(c).edit().putInt("thumb_position", pos).apply();
+    }
+
+    // ---- Player ----
+
+    /** Seconds the player controls stay up before auto-hiding. */
+    public static int controllerTimeoutSec(Context c) {
+        int v = prefs(c).getInt("controller_timeout_sec", 3);
+        return Math.max(1, Math.min(10, v));
+    }
+
+    public static void setControllerTimeoutSec(Context c, int sec) {
+        int v = Math.max(1, Math.min(10, sec));
+        prefs(c).edit().putInt("controller_timeout_sec", v).apply();
+    }
+
+    /** Keep the player's brightness between playback sessions. */
+    public static boolean rememberBrightness(Context c) {
+        return prefs(c).getBoolean("remember_brightness", false);
+    }
+
+    public static void setRememberBrightness(Context c, boolean on) {
+        prefs(c).edit().putBoolean("remember_brightness", on).apply();
+    }
+
+    /** Stored player brightness (0–1 window fraction); -1 = none. */
+    public static float brightnessValue(Context c) {
+        return prefs(c).getFloat("brightness_value", -1f);
+    }
+
+    public static void setBrightnessValue(Context c, float v) {
+        prefs(c).edit().putFloat("brightness_value",
+                Math.max(0f, Math.min(1f, v))).apply();
+    }
+
+    /**
+     * Master switch for the per-file memory of audio track, subtitle
+     * track/file and aspect mode. Speed memory is separate (it pairs
+     * with the Default speed setting).
+     */
+    public static boolean rememberSelections(Context c) {
+        return prefs(c).getBoolean("remember_selections", true);
+    }
+
+    public static void setRememberSelections(Context c, boolean on) {
+        prefs(c).edit().putBoolean("remember_selections", on).apply();
+    }
+
+    public static final String[] ORIENTATION_LABELS =
+            {"Auto", "Landscape", "Portrait"};
+
+    /** Player start orientation: 0 Auto, 1 Landscape, 2 Portrait. */
+    public static int screenOrientation(Context c) {
+        int v = prefs(c).getInt("screen_orientation", 0);
+        return v >= 0 && v <= 2 ? v : 0;
+    }
+
+    public static void setScreenOrientation(Context c, int mode) {
+        prefs(c).edit().putInt("screen_orientation",
+                Math.max(0, Math.min(2, mode))).apply();
+    }
+
+    // ---- Gestures ----
+
+    /** Swipe sensitivity for one gesture family, 0.25–1.5 (0.5 = the
+     *  pre-3.4 feel: the player multiplies by 2, so 0.5 → ×1). */
+    private static float gestSens(Context c, String key) {
+        float v = prefs(c).getFloat(key, 0.5f);
+        return Math.max(0.25f, Math.min(1.5f, v));
+    }
+
+    private static void setGestSens(Context c, String key, float v) {
+        float clamped = Math.max(0.25f, Math.min(1.5f, v));
+        prefs(c).edit().putFloat(key, clamped).apply();
+    }
+
+    public static float seekSens(Context c) {
+        return gestSens(c, "gest_sens_seek");
+    }
+
+    public static void setSeekSens(Context c, float v) {
+        setGestSens(c, "gest_sens_seek", v);
+    }
+
+    public static float brightnessSens(Context c) {
+        return gestSens(c, "gest_sens_brightness");
+    }
+
+    public static void setBrightnessSens(Context c, float v) {
+        setGestSens(c, "gest_sens_brightness", v);
+    }
+
+    public static float volumeSens(Context c) {
+        return gestSens(c, "gest_sens_volume");
+    }
+
+    public static void setVolumeSens(Context c, float v) {
+        setGestSens(c, "gest_sens_volume", v);
+    }
+
+    /** One-finger drag pans the video while it is zoomed in. */
+    public static boolean gestPan(Context c) {
+        return prefs(c).getBoolean("gest_pan", true);
+    }
+
+    public static void setGestPan(Context c, boolean on) {
+        prefs(c).edit().putBoolean("gest_pan", on).apply();
+    }
+
+    /** Press-and-hold on the video boosts playback to 2×. */
+    public static boolean gestLongPress(Context c) {
+        return prefs(c).getBoolean("gest_longpress", true);
+    }
+
+    public static void setGestLongPress(Context c, boolean on) {
+        prefs(c).edit().putBoolean("gest_longpress", on).apply();
+    }
+
+    public static final int DT_SEEK = 0;
+    public static final int DT_PLAY_PAUSE = 1;
+    public static final int DT_DISABLED = 2;
+    public static final String[] DT_LABELS =
+            {"Seek by the seek increment", "Play / Pause", "Disabled"};
+
+    /** What a double tap on the video sides does. */
+    public static int doubleTapAction(Context c) {
+        int v = prefs(c).getInt("dt_action", DT_SEEK);
+        return v >= DT_SEEK && v <= DT_DISABLED ? v : DT_SEEK;
+    }
+
+    public static void setDoubleTapAction(Context c, int action) {
+        prefs(c).edit().putInt("dt_action",
+                Math.max(DT_SEEK, Math.min(DT_DISABLED, action))).apply();
+    }
+
+    // ---- Audio ----
+
+    /** Ask the system for audio focus during playback (3.3 behaviour). */
+    public static boolean requireAudioFocus(Context c) {
+        return prefs(c).getBoolean("require_audio_focus", true);
+    }
+
+    public static void setRequireAudioFocus(Context c, boolean on) {
+        prefs(c).edit().putBoolean("require_audio_focus", on).apply();
+    }
+
+    /** Pause when the headset is unplugged / Bluetooth disconnects. */
+    public static boolean pauseOnDisconnect(Context c) {
+        return prefs(c).getBoolean("pause_on_disconnect", true);
+    }
+
+    public static void setPauseOnDisconnect(Context c, boolean on) {
+        prefs(c).edit().putBoolean("pause_on_disconnect", on).apply();
+    }
+
+    /** Show the system volume panel while the volume gesture runs. */
+    public static boolean systemVolumePanel(Context c) {
+        return prefs(c).getBoolean("system_volume_panel", false);
+    }
+
+    public static void setSystemVolumePanel(Context c, boolean on) {
+        prefs(c).edit().putBoolean("system_volume_panel", on).apply();
+    }
+
+    /** Allow the volume gesture to go past 100% (the 3.3 boost). */
+    public static boolean volumeBoost(Context c) {
+        return prefs(c).getBoolean("volume_boost", true);
+    }
+
+    public static void setVolumeBoost(Context c, boolean on) {
+        prefs(c).edit().putBoolean("volume_boost", on).apply();
+    }
+
+    // ---- Preferred languages (audio + subtitle tracks) ----
+
+    /** Language codes offered in the pickers; "" means Auto. */
+    public static final String[] LANG_CODES = {
+            "", "en", "hi", "bn", "ar", "es", "fr", "de", "ru", "ja",
+            "ko", "zh", "ur", "ta", "te", "ml", "mr", "pa", "id",
+            "tr", "it", "pt"};
+    public static final String[] LANG_LABELS = {
+            "Auto", "English", "Hindi", "Bengali", "Arabic", "Spanish",
+            "French", "German", "Russian", "Japanese", "Korean",
+            "Chinese", "Urdu", "Tamil", "Telugu", "Malayalam",
+            "Marathi", "Punjabi", "Indonesian", "Turkish", "Italian",
+            "Portuguese"};
+    /** ISO 639-2 codes matching LANG_CODES (same index), for track
+     *  languages reported in the bibliographic/terminology forms. */
+    private static final String[] LANG_CODES_2 = {
+            "", "eng", "hin", "ben", "ara", "spa", "fra", "deu", "rus",
+            "jpn", "kor", "zho", "urd", "tam", "tel", "mal", "mar",
+            "pan", "ind", "tur", "ita", "por"};
+
+    /** Label for a stored language code ("" → "Auto"). */
+    public static String langLabel(String code) {
+        for (int i = 0; i < LANG_CODES.length; i++) {
+            if (LANG_CODES[i].equals(code)) return LANG_LABELS[i];
+        }
+        return "Auto";
+    }
+
+    /**
+     * True when a track's language tag or display name belongs to
+     * the wanted language code. Tags come in ISO 639-1, 639-2 and
+     * free-text forms ("hin", "Hindi", "hi"), so all three are
+     * tried; the free-text form only matches whole words to avoid
+     * false hits inside unrelated names.
+     */
+    public static boolean langMatches(String trackLangOrName,
+                                      String wantCode) {
+        if (wantCode == null || wantCode.isEmpty()
+                || trackLangOrName == null) {
+            return false;
+        }
+        int idx = -1;
+        for (int i = 0; i < LANG_CODES.length; i++) {
+            if (LANG_CODES[i].equals(wantCode)) { idx = i; break; }
+        }
+        if (idx < 0) return false;
+        String t = trackLangOrName.trim().toLowerCase(java.util.Locale.US);
+        if (t.equals(wantCode) || t.equals(LANG_CODES_2[idx])) return true;
+        String name = LANG_LABELS[idx].toLowerCase(java.util.Locale.US);
+        for (String token : t.split("[^a-z]+")) {
+            if (token.equals(name) || token.equals(wantCode)
+                    || token.equals(LANG_CODES_2[idx])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Preferred audio track language; "" = Auto (engine default). */
+    public static String prefAudioLang(Context c) {
+        return prefs(c).getString("pref_audio_lang", "");
+    }
+
+    public static void setPrefAudioLang(Context c, String code) {
+        prefs(c).edit().putString("pref_audio_lang",
+                code == null ? "" : code).apply();
+    }
+
+    /** Preferred subtitle track language; "" = Auto. */
+    public static String prefSubLang(Context c) {
+        return prefs(c).getString("pref_sub_lang", "");
+    }
+
+    public static void setPrefSubLang(Context c, String code) {
+        prefs(c).edit().putString("pref_sub_lang",
+                code == null ? "" : code).apply();
+    }
+
+    // ---- Subtitle page ----
+
+    public static final String[] SUB_ENCODING_KEYS =
+            {"auto", "UTF-8", "UTF-16", "windows-1256", "ISO-8859-1"};
+    public static final String[] SUB_ENCODING_LABELS =
+            {"Auto detect", "UTF-8", "UTF-16", "Windows-1256 (Arabic)",
+                    "ISO-8859-1 (Western)"};
+
+    /**
+     * Charset used when VYRON itself reads an external subtitle
+     * file (framework playback). The VLC engine always detects the
+     * encoding itself, so this never reaches it.
+     */
+    public static String subEncoding(Context c) {
+        String v = prefs(c).getString("sub_encoding", "auto");
+        for (String k : SUB_ENCODING_KEYS) {
+            if (k.equals(v)) return k;
+        }
+        return "auto";
+    }
+
+    public static void setSubEncoding(Context c, String key) {
+        prefs(c).edit().putString("sub_encoding", key).apply();
+    }
+
+    /** Render the subtitle line (and plain VLC subtitles) bold. */
+    public static boolean subBold(Context c) {
+        return prefs(c).getBoolean("sub_bold", false);
+    }
+
+    public static void setSubBold(Context c, boolean on) {
+        prefs(c).edit().putBoolean("sub_bold", on).apply();
+    }
+
+    /** Master switch for the background box behind subtitle text. */
+    public static boolean subBgOn(Context c) {
+        return prefs(c).getBoolean("sub_bg_on", true);
+    }
+
+    public static void setSubBgOn(Context c, boolean on) {
+        prefs(c).edit().putBoolean("sub_bg_on", on).apply();
+    }
+
+    /**
+     * Honour embedded subtitle styling (ASS/SRT formatting). Off
+     * shows subtitles as plain text: the framework renderer drops
+     * its formatting spans, and VLC switches to its plain text
+     * renderer instead of libass.
+     */
+    public static boolean embeddedStyles(Context c) {
+        return prefs(c).getBoolean("embedded_styles", true);
+    }
+
+    public static void setEmbeddedStyles(Context c, boolean on) {
+        prefs(c).edit().putBoolean("embedded_styles", on).apply();
+    }
+
+    // ---- General ----
+
+    /**
+     * Reset settings: wipes the whole settings store back to
+     * defaults. Playback data, playlists and servers live in the
+     * database and are NOT touched. The imported subtitle font file
+     * is removed too (its name lives here, so it would dangle).
+     */
+    public static void resetAllSettings(Context c) {
+        prefs(c).edit().clear().apply();
+        try {
+            File f = subFontFile(c);
+            if (f.exists()) f.delete();
+        } catch (Exception ignored) {
+        }
+        cachedSubTypeface = null;
     }
 }

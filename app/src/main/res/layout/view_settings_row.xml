@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One settings row (3.4), inflated by SettingsPages for both the
+     category index and every category page. Visuals come from the
+     Settings* styles in styles.xml — the same language the old
+     single-list settings used. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SettingsRow">
+
+    <ImageView
+        android:id="@+id/srow_icon"
+        style="@style/SettingsIcon" />
+
+    <LinearLayout style="@style/SettingsTexts">
+
+        <TextView
+            android:id="@+id/srow_title"
+            style="@style/SettingsTitle" />
+
+        <TextView
+            android:id="@+id/srow_summary"
+            style="@style/SettingsValue" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/srow_value"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="?attr/vyronTextSecondary"
+        android:textSize="14sp" />
+
+    <FrameLayout
+        android:id="@+id/srow_right"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp" />
+
+    <TextView
+        android:id="@+id/srow_chevron"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:text="›"
+        android:textColor="?attr/vyronTextSecondary"
+        android:textSize="22sp"
+        android:visibility="gone" />
+</LinearLayout>

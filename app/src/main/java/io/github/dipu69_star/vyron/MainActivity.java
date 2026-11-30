@@ -227,6 +227,7 @@ public class MainActivity extends Activity {
     private TextView serverEmpty;
     private static final int REQ_EXPORT_DOC = 1003;
     private static final int REQ_IMPORT_DOC = 1004;
+    static final int REQ_PICK_FONT = 1005;
 
     // Mini player (2.4): mirrors the background PlaybackService
     private View miniPlayer;
@@ -235,10 +236,8 @@ public class MainActivity extends Activity {
     private final PlaybackService.Listener miniListener =
             this::updateMiniPlayer;
 
-    // Settings value labels
-    private TextView valTheme, valAccent, valSpeed, valSeek, valAutoplay, valResume;
-    private TextView valApplock, valTabs;
-    private TextView valSeason, valBgplay;
+    // Category-page settings UI (3.4); see SettingsPages.
+    private SettingsPages settingsPages;
 
     // Season effects overlay (2.6) + app-bar search toggle state.
     private SeasonOverlay seasonOverlay;
@@ -252,11 +251,18 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Theme must be chosen before the layout inflates.
-        setTheme(AppSettings.isLightTheme(this)
-                ? R.style.AppThemeLight : R.style.AppTheme);
+        // Theme must be chosen before the layout inflates. (3.4:
+        // isLightTheme resolves the System default mode too, and
+        // the high-contrast overlay turns dark surfaces pure black.)
+        boolean light = AppSettings.isLightTheme(this);
+        setTheme(light ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
-        // Accent overlay (2.1) must land before setContentView inflates.
+        if (!light && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
+        // Accent overlay (2.1) must land before setContentView
+        // inflates. (3.4: it now resolves dynamic colour and the
+        // seasonal tint as well — see AppSettings.accentStyleRes.)
         getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         setContentView(R.layout.activity_main);
 
@@ -444,6 +450,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (settingsPages != null && settingsPages.isPageOpen()
+                && tabViews[TAB_SETTINGS].getVisibility() == View.VISIBLE) {
+            settingsPages.closeToIndex();
+            return;
+        }
         if (selecting) {
             exitSelection();
             return;
@@ -739,6 +750,18 @@ public class MainActivity extends Activity {
                 out.add(new VideoItem(id, name == null ? "Video" : name,
                         dur, size, w, h, uri, path, added));
             }
+            // Folder exclusions (3.4, Settings → Media library →
+            // Manage folders): a video whose parent folder is on
+            // the exclusion list never enters the library, so every
+            // tab, folder and collection honours it at once.
+            java.util.Set<String> excluded = AppSettings.excludedFolders(this);
+            if (!excluded.isEmpty()) {
+                out.removeIf(v -> {
+                    if (v.path == null) return false;
+                    String parent = new java.io.File(v.path).getParent();
+                    return parent != null && excluded.contains(parent);
+                });
+            }
         } catch (Exception e) {
             // Permission revoked mid-flight or provider hiccup: return what we have.
         }
@@ -922,12 +945,17 @@ public class MainActivity extends Activity {
                 if (v.isVertical()) shorts.add(v);
             }
 
-            headers.add(SEC_CONTINUE);
-            byHeader.put(SEC_CONTINUE, cont);
+            // Watch history off (3.4): the two history-derived
+            // sections leave Home. (SectionAdapter also drops empty
+            // sections, so adding them conditionally is enough.)
+            if (AppSettings.watchHistory(this)) {
+                headers.add(SEC_CONTINUE);
+                byHeader.put(SEC_CONTINUE, cont);
+                headers.add(SEC_MOST);
+                byHeader.put(SEC_MOST, most);
+            }
             headers.add(SEC_RECENT);
             byHeader.put(SEC_RECENT, recent);
-            headers.add(SEC_MOST);
-            byHeader.put(SEC_MOST, most);
             headers.add(SEC_FAVORITES);
             byHeader.put(SEC_FAVORITES, favs);
             headers.add(SEC_SHORTS);
@@ -1568,6 +1596,31 @@ public class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 }
             }
+        } else if (requestCode == REQ_PICK_FONT) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                Uri fontUri = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(fontUri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                    // The font is copied into private storage during
+                    // import, so a non-persistable grant is fine.
+                }
+                Toast.makeText(this, "Importing font\u2026",
+                        Toast.LENGTH_SHORT).show();
+                FontImport.importAsync(this, fontUri, (name, error) -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (error != null) {
+                        Toast.makeText(this, "Font not imported: " + error,
+                                Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "Subtitle font: " + name,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    refreshSettingsValues();
+                });
+            }
         } else if (requestCode == REQ_IMPORT_DOC) {
             if (resultCode == RESULT_OK && data != null
                     && data.getData() != null) {
@@ -2160,7 +2213,9 @@ public class MainActivity extends Activity {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        db.addUrlHistory(url);
+        if (AppSettings.netWatchHistory(this)) {
+            db.addUrlHistory(url);
+        }
         refreshUrlHistory();
         ArrayList<String> keys = new ArrayList<>(Collections.singletonList(url));
         ArrayList<String> uris = new ArrayList<>(Collections.singletonList(url));
@@ -3049,242 +3104,142 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------
 
     private void setupSettings() {
-        valTheme = findViewById(R.id.val_theme);
-        valAccent = findViewById(R.id.val_accent);
-        valSpeed = findViewById(R.id.val_speed);
-        valSeek = findViewById(R.id.val_seek);
-        valAutoplay = findViewById(R.id.val_autoplay);
-        valResume = findViewById(R.id.val_resume);
-        valApplock = findViewById(R.id.val_applock);
-        valTabs = findViewById(R.id.val_tabs);
-        valSeason = findViewById(R.id.val_season);
-        valBgplay = findViewById(R.id.val_bgplay);
-
-        findViewById(R.id.row_season).setOnClickListener(v -> {
-            String current = AppSettings.seasonChoice(this);
-            int checked = 0;
-            for (int i = 0; i < AppSettings.SEASON_KEYS.length; i++) {
-                if (AppSettings.SEASON_KEYS[i].equals(current)) checked = i;
+        // 3.4: the Settings tab is a category index + full pages,
+        // built by SettingsPages; this activity only provides the
+        // services that need an Activity (intents, recreate, db).
+        settingsPages = new SettingsPages(this, new SettingsPages.Host() {
+            @Override public void onThemeOrLookChanged() {
+                recreate();
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Season effects")
-                    .setSingleChoiceItems(AppSettings.SEASON_LABELS, checked,
-                            (dialog, which) -> {
-                                AppSettings.setSeasonChoice(this,
-                                        AppSettings.SEASON_KEYS[which]);
-                                dialog.dismiss();
-                                applySeasonEffects();
-                                refreshSettingsValues();
-                            })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_bgplay).setOnClickListener(v -> {
-            AppSettings.setBackgroundPlay(this,
-                    !AppSettings.backgroundPlay(this));
-            refreshSettingsValues();
-        });
-
-        findViewById(R.id.row_theme).setOnClickListener(v -> {
-            boolean light = AppSettings.isLightTheme(this);
-            new AlertDialog.Builder(this)
-                    .setTitle("Theme")
-                    .setSingleChoiceItems(new String[]{"Dark", "Light"}, light ? 1 : 0,
-                            (dialog, which) -> {
-                                AppSettings.setLightTheme(this, which == 1);
-                                dialog.dismiss();
-                                recreate();
-                            })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_accent).setOnClickListener(v -> {
-            final String[] keys = {AppSettings.ACCENT_PURPLE,
-                    AppSettings.ACCENT_BLUE, AppSettings.ACCENT_CYAN};
-            final String[] labels = {"Purple", "Blue", "Cyan"};
-            int checked = 2; // Cyan
-            for (int i = 0; i < keys.length; i++) {
-                if (keys[i].equals(AppSettings.accent(this))) checked = i;
+            @Override public void onSeasonChanged() {
+                applySeasonEffects();
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Accent color")
-                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        AppSettings.setAccent(this, keys[which]);
-                        dialog.dismiss();
-                        recreate();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_speed).setOnClickListener(v -> {
-            float current = AppSettings.defaultSpeed(this);
-            String[] labels = new String[AppSettings.SETTING_SPEEDS.length];
-            int checked = 2; // 1.0x
-            for (int i = 0; i < labels.length; i++) {
-                labels[i] = formatSpeed(AppSettings.SETTING_SPEEDS[i]) + "×";
-                if (AppSettings.SETTING_SPEEDS[i] == current) checked = i;
+            @Override public void onLibrarySettingsChanged() {
+                loadVideos();
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Default playback speed")
-                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        AppSettings.setDefaultSpeed(this, AppSettings.SETTING_SPEEDS[which]);
-                        dialog.dismiss();
-                        refreshSettingsValues();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_seek).setOnClickListener(v -> {
-            int current = AppSettings.seekSeconds(this);
-            String[] labels = new String[AppSettings.SETTING_SEEKS.length];
-            int checked = 1; // 10s
-            for (int i = 0; i < labels.length; i++) {
-                labels[i] = AppSettings.SETTING_SEEKS[i] + " seconds";
-                if (AppSettings.SETTING_SEEKS[i] == current) checked = i;
+            @Override public void onLibraryMarksChanged() {
+                refreshStates();
+                rebuildHome();
+                folderVideosAdapter.setStates(states);
+                folderGridAdapter.setStates(states);
             }
-            new AlertDialog.Builder(this)
-                    .setTitle("Seek duration")
-                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                        AppSettings.setSeekSeconds(this, AppSettings.SETTING_SEEKS[which]);
-                        dialog.dismiss();
-                        refreshSettingsValues();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_autoplay).setOnClickListener(v -> {
-            boolean next = !AppSettings.autoPlayNext(this);
-            AppSettings.setAutoPlayNext(this, next);
-            refreshSettingsValues();
-        });
-
-        findViewById(R.id.row_resume).setOnClickListener(v -> {
-            boolean resume = AppSettings.resumeEnabled(this);
-            new AlertDialog.Builder(this)
-                    .setTitle("Resume mode")
-                    .setSingleChoiceItems(
-                            new String[]{"Resume where I left off", "Always from start"},
-                            resume ? 0 : 1,
-                            (dialog, which) -> {
-                                AppSettings.setResumeEnabled(this, which == 0);
-                                dialog.dismiss();
-                                refreshSettingsValues();
-                            })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_share).setOnClickListener(v ->
-                startActivity(new Intent(this, ShareActivity.class)));
-
-        findViewById(R.id.row_applock).setOnClickListener(v ->
-                showAppLockDialog());
-
-        findViewById(R.id.row_tabs).setOnClickListener(v -> {
-            final String[] labels = {"Folders", "Playlists", "Network", "Music"};
-            final boolean[] checked = {
-                    AppSettings.showFoldersTab(this),
-                    AppSettings.showPlaylistsTab(this),
-                    AppSettings.showNetworkTab(this),
-                    AppSettings.showMusicTab(this)};
-            new AlertDialog.Builder(this)
-                    .setTitle("Visible tabs")
-                    .setMultiChoiceItems(labels, checked,
-                            (dialog, which, isChecked) ->
-                                    checked[which] = isChecked)
-                    .setPositiveButton("Apply", (dialog, which) -> {
-                        AppSettings.setShowFoldersTab(this, checked[0]);
-                        AppSettings.setShowPlaylistsTab(this, checked[1]);
-                        AppSettings.setShowNetworkTab(this, checked[2]);
-                        AppSettings.setShowMusicTab(this, checked[3]);
-                        applyTabVisibility();
-                        refreshSettingsValues();
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .show();
-        });
-
-        findViewById(R.id.row_clear).setOnClickListener(v ->
-                new AlertDialog.Builder(this)
+            @Override public void onTabsVisibilityChanged() {
+                applyTabVisibility();
+            }
+            @Override public void startExport() {
+                startExportDoc();
+            }
+            @Override public void startImport() {
+                startImportDoc();
+            }
+            @Override public void showAppLock() {
+                showAppLockDialog();
+            }
+            @Override public void checkForUpdates() {
+                checkForUpdatesNow();
+            }
+            @Override public void openWifiShare() {
+                startActivity(new Intent(MainActivity.this,
+                        ShareActivity.class));
+            }
+            @Override public void confirmClearHistory() {
+                new AlertDialog.Builder(MainActivity.this)
                         .setTitle("Clear playback history?")
                         .setMessage("Saved positions, play counts and Continue "
                                 + "Watching will be cleared. Favorites are kept.")
                         .setPositiveButton("Clear", (d, w) -> {
                             db.clearHistory();
                             afterDataChange();
-                            Toast.makeText(this, "Playback history cleared",
+                            Toast.makeText(MainActivity.this,
+                                    "Playback history cleared",
                                     Toast.LENGTH_SHORT).show();
                         })
                         .setNegativeButton("Cancel", null)
-                        .show());
+                        .show();
+            }
+            @Override public void pickSubtitleFont() {
+                pickSubtitleFontFile();
+            }
+            @Override public String appVersionName() {
+                try {
+                    return getPackageManager()
+                            .getPackageInfo(getPackageName(), 0).versionName;
+                } catch (Exception e) {
+                    return "?";
+                }
+            }
+        }, findViewById(R.id.settings_index), findViewById(R.id.settings_page),
+                findViewById(R.id.settings_page_title),
+                findViewById(R.id.settings_page_body));
+        findViewById(R.id.settings_back).setOnClickListener(
+                v -> settingsPages.closeToIndex());
+        settingsPages.buildIndex();
+    }
 
-        findViewById(R.id.row_export).setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            intent.putExtra(Intent.EXTRA_TITLE, "vyron-backup.json");
-            try {
-                startActivityForResult(intent, REQ_EXPORT_DOC);
-            } catch (Exception e) {
-                Toast.makeText(this, "No file manager available",
-                        Toast.LENGTH_SHORT).show();
+    /** Settings → General: manual update check with full feedback. */
+    void checkForUpdatesNow() {
+        UpdateChecker.checkAsync(this, result -> {
+            if (isFinishing() || isDestroyed()) return;
+            switch (result.status) {
+                case UPDATE_AVAILABLE:
+                    showUpdateDialog(result);
+                    break;
+                case UP_TO_DATE:
+                    Toast.makeText(this, "You're on the latest version",
+                            Toast.LENGTH_SHORT).show();
+                    break;
+                default:
+                    Toast.makeText(this, "Update check failed \u2014 "
+                                    + "check your connection and try again",
+                            Toast.LENGTH_LONG).show();
+                    break;
             }
         });
+    }
 
-        findViewById(R.id.row_import).setOnClickListener(v -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/json");
-            try {
-                startActivityForResult(intent, REQ_IMPORT_DOC);
-            } catch (Exception e) {
-                Toast.makeText(this, "No file manager available",
-                        Toast.LENGTH_SHORT).show();
-            }
-        });
+    /** Settings → General: export the backup JSON to a picked file. */
+    void startExportDoc() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "vyron-backup.json");
+        try {
+            startActivityForResult(intent, REQ_EXPORT_DOC);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file manager available",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
 
-        findViewById(R.id.row_about).setOnClickListener(v -> {
-            String version = "?";
-            try {
-                version = getPackageManager()
-                        .getPackageInfo(getPackageName(), 0).versionName;
-            } catch (Exception ignored) {
-            }
-            new AlertDialog.Builder(this)
-                    .setTitle("About")
-                    .setMessage("VYRON\nVersion " + version + "\n"
-                            + "Package: io.github.dipu69_star.vyron\n\n"
-                            + "A native Android video player. Your videos and "
-                            + "playback data never leave your device.")
-                    .setPositiveButton("OK", null)
-                    .show();
-        });
+    /** Settings → General: import a backup JSON from a picked file. */
+    void startImportDoc() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        try {
+            startActivityForResult(intent, REQ_IMPORT_DOC);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file manager available",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
 
-        findViewById(R.id.row_update).setOnClickListener(v ->
-                UpdateChecker.checkAsync(this, result -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    switch (result.status) {
-                        case UPDATE_AVAILABLE:
-                            showUpdateDialog(result);
-                            break;
-                        case UP_TO_DATE:
-                            Toast.makeText(this, "You're on the latest version",
-                                    Toast.LENGTH_SHORT).show();
-                            break;
-                        default:
-                            Toast.makeText(this, "Update check failed — "
-                                            + "check your connection and try again",
-                                    Toast.LENGTH_LONG).show();
-                            break;
-                    }
-                }));
-
-        refreshSettingsValues();
+    /** Settings → Subtitle: pick a font file (result handled below). */
+    void pickSubtitleFontFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Font MIME types are unreliable across devices; the filter
+        // stays permissive and FontImport validates the file itself.
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "font/ttf", "font/otf", "application/x-font-ttf",
+                "application/x-font-opentype", "font/sfnt"});
+        try {
+            startActivityForResult(intent, REQ_PICK_FONT);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker available",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     /** Dialog shown when GitHub has a newer VYRON release than this build. */
@@ -3317,64 +3272,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshSettingsValues() {
-        if (valTheme == null) return;
-        valTheme.setText(AppSettings.isLightTheme(this) ? "Light" : "Dark");
-        if (valSeason != null) {
-            String choice = AppSettings.seasonChoice(this);
-            if (AppSettings.SEASON_AUTO.equals(choice)) {
-                boolean winter = AppSettings.SEASON_WINTER.equals(
-                        AppSettings.seasonEffective(this));
-                valSeason.setText(winter
-                        ? "Auto — Winter (snow) right now"
-                        : "Auto — Summer (embers) right now");
-            } else if (AppSettings.SEASON_WINTER.equals(choice)) {
-                valSeason.setText("Winter — falling snow");
-            } else if (AppSettings.SEASON_SUMMER.equals(choice)) {
-                valSeason.setText("Summer — rising embers");
-            } else {
-                valSeason.setText("Off");
-            }
-        }
-        if (valBgplay != null) {
-            valBgplay.setText(AppSettings.backgroundPlay(this)
-                    ? "On — leaving the player keeps the audio playing"
-                    : "Off — leaving the player pauses");
-        }
-        if (valAccent != null) valAccent.setText(AppSettings.accentLabel(this));
-        valSpeed.setText(formatSpeed(AppSettings.defaultSpeed(this)) + "×");
-        valSeek.setText(AppSettings.seekSeconds(this)
-                + " seconds — for double-tap and the skip buttons");
-        valAutoplay.setText(AppSettings.autoPlayNext(this) ? "On" : "Off");
-        valResume.setText(AppSettings.resumeEnabled(this)
-                ? "Resume where I left off" : "Always from start");
-        if (valApplock != null) {
-            if (!AppSettings.hasPin(this)) {
-                valApplock.setText("Off — no PIN set");
-            } else if (AppSettings.lockEnabled(this)) {
-                valApplock.setText("On — PIN set, locks on start");
-            } else {
-                valApplock.setText("PIN set — lock on start is off");
-            }
-        }
-        if (valTabs != null) {
-            List<String> shown = new ArrayList<>();
-            if (AppSettings.showFoldersTab(this)) shown.add("Folders");
-            if (AppSettings.showPlaylistsTab(this)) shown.add("Playlists");
-            if (AppSettings.showNetworkTab(this)) shown.add("Network");
-            if (AppSettings.showMusicTab(this)) shown.add("Music");
-            if (shown.size() == 3) {
-                valTabs.setText("All tabs shown");
-            } else if (shown.isEmpty()) {
-                valTabs.setText("Only Home and Settings");
-            } else {
-                StringBuilder sb = new StringBuilder("Shown: ");
-                for (int i = 0; i < shown.size(); i++) {
-                    if (i > 0) sb.append(", ");
-                    sb.append(shown.get(i));
-                }
-                valTabs.setText(sb.toString());
-            }
-        }
+        if (settingsPages != null) settingsPages.refresh();
     }
 
     // ------------------------------------------------------------------

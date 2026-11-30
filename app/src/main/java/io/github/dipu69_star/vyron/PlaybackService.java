@@ -400,7 +400,10 @@ public class PlaybackService extends Service {
         try {
             player.reset();
             setDataSource(uriStr);
-            db.markOpened(session.key());
+            // Watch history (3.4): off, plays are not recorded.
+            if (AppSettings.watchHistory(this)) {
+                db.markOpened(session.key());
+            }
             player.prepareAsync();
         } catch (Exception e) {
             failPlayback("could not open " + session.title());

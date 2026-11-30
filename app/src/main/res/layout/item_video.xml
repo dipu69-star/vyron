@@ -26,7 +26,8 @@
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
-        <!-- Shown only for videos that have never been played (2.1). -->
+        <!-- NEW badge (2.1; date-based since 3.4 — see Settings →
+             Media library, "Mark newly added as new"). -->
         <TextView
             android:id="@+id/new_badge"
             android:layout_width="wrap_content"
@@ -38,6 +39,23 @@
             android:paddingEnd="5dp"
             android:paddingBottom="1dp"
             android:text="NEW"
+            android:textColor="#FFFFFF"
+            android:textSize="9sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <!-- Marks the most recently played video (3.4). -->
+        <TextView
+            android:id="@+id/last_played_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:background="@color/overlay_bg"
+            android:paddingStart="5dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="5dp"
+            android:paddingBottom="1dp"
+            android:text="▶ LAST PLAYED"
             android:textColor="#FFFFFF"
             android:textSize="9sp"
             android:textStyle="bold"

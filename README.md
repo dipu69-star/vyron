@@ -5,15 +5,20 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.3 (versionCode 17) — an audio release: a
-  no-sound-on-open fix (the player now requests audio focus
-  properly, and remembered audio tracks are validated before
-  being re-applied) and **volume up to 200%** — the volume
-  swipe now runs 0–200%, with the part above 100% supplied by
-  an engine-side boost in both engines. On top of 3.2, which
-  added working **Video Filters** (brightness / contrast /
-  saturation) in VLC mode, through the VLC engine's built-in
-  adjust filter. On top of 3.1, the universal-format release: a second playback engine
+- **Version:** 3.4 (versionCode 18) — a design release: the
+  app **Settings are rebuilt as category pages** (Appearance,
+  Media library, Player, Gestures, Audio, Subtitle, General,
+  About) and the **player screen is rebuilt flat and minimal**
+  — back + fading filename + an **HW/SW decoder badge** (tap
+  it to switch engines live), queue / audio / subtitles /
+  hamburger on top, previous · play · next in the centre,
+  "current / total" time with plain-text speed and rotate,
+  and a six-icon bottom row (lock, aspect, zoom, background
+  play, shuffle, repeat). Seasonal modes grow to six seasons
+  with their own particles and accent tints. Every setting is
+  real — see "What's in 3.4" for the full list and the honest
+  exclusions. On top of 3.3 (audio focus fix + 200% volume),
+  3.2 (Video Filters in VLC mode) and 3.1, the universal-format release: a second playback engine
   (LibVLC, the VLC core) is bundled in the app, so MKV, AVI,
   FLV, 10-bit and other files the phone's own decoder cannot
   play now play inside VYRON. Plus a Music tab with a
@@ -631,6 +636,107 @@ unchanged.
   volume keys are unchanged: they drive the system stream (the
   0–100% part).
 
+## What's in 3.4 (settings pages + flat player redesign)
+
+- **Settings are category pages now.** The Settings tab opens
+  an index — Appearance, Media library, Player, Gestures,
+  Audio, Subtitle, General, About — and each category is a
+  full page with its own rows. The old single scrolling list
+  is gone. Every pre-3.4 setting still exists and keeps its
+  saved value; the in-player quick settings sheet is unchanged
+  and still handles delays, filters, EQ and tracks.
+- **Appearance.** Theme is now **System default / Light /
+  Dark** (System follows the phone's night mode; the player
+  itself stays dark over video), plus a **High contrast dark
+  theme** (pure-black surfaces) and **Dynamic color** on
+  Android 12+ (accent from the wallpaper palette). The accent
+  picker and Glass intensity stay, joined by **Seasonal mode**
+  (below) and the Home tabs toggles.
+- **Seasonal mode** grows out of the old Season effects:
+  Auto / Summer / Monsoon (Rainy) / Autumn / Winter / Spring /
+  Off. Each season brings its own library-screen particles —
+  snow, rising embers, **rain streaks**, **falling leaves**,
+  **drifting petals** — and its own **accent tint applied
+  app-wide** (icy blue, amber, teal, rust, fresh green),
+  which overrides the manual accent while a season is in
+  force. Auto follows the Bangladesh six-season calendar
+  (Summer mid-Apr–mid-Jun, Monsoon mid-Jun–mid-Aug, Autumn
+  mid-Aug–mid-Dec incl. Late Autumn, Winter mid-Dec–mid-Feb,
+  Spring mid-Feb–mid-Apr). Particles never appear over video.
+- **Media library.** *Mark last played media* (a LAST PLAYED
+  badge on the most recent video), *Mark newly added as new*
+  (the NEW badge is now date-based: added within N days,
+  0 = off), **Manage folders** (exclude folders from the
+  library scan), **Watch history** and **Network watch
+  history** switches, and **Thumbnail generation** (Beginning
+  10% / Middle 50% — the frame VYRON grabs itself when a
+  video has no system thumbnail).
+- **Player.** Controller timeout (1–10 s), Resume always /
+  Never, Default playback speed (0.5–2.0), Autoplay next,
+  Picture-in-Picture on Home, Background play, **Remember
+  brightness level**, **Remember selections** (the per-video
+  audio/subtitle/aspect memory's master switch), Screen
+  orientation (the player's starting orientation), Hardware
+  decoding, Minimal player UI.
+- **Gestures.** The seek / brightness / volume swipes each
+  get a **sensitivity slider** (0.25–1.5; 0.50 is the classic
+  feel) next to their existing switches; pinch **Zoom** and
+  **Pan** toggles; a **Double-tap action** choice (Seek /
+  Play-Pause / Disabled); the **Long-press** 2× boost toggle;
+  and the Seek increment as a 5–60 s slider.
+- **Audio.** **Preferred audio language** (auto-selects the
+  matching track at playback start, both engines), Require
+  audio focus, **Pause on disconnect** (headphones unplugged
+  / Bluetooth drop), System volume panel, and a **Volume
+  boost** switch for the 200% range from 3.3 (off caps the
+  volume gesture at 100%).
+- **Subtitle.** **Preferred subtitle language** (same
+  auto-select), **Subtitle text encoding** for the subtitle
+  files VYRON reads itself (the VLC engine detects encoding
+  on its own), a **System caption style** shortcut (opens
+  Android's captioning preferences), the subtitle font picker
+  (the 2.6 import, now also here), **Bold subtitle text**,
+  Subtitle text size, **Subtitle background**, **Embedded
+  styles** (off renders styled subtitles as plain text —
+  in VLC mode VYRON switches to VLC's plain text renderer),
+  and Reset subtitle position.
+- **General / About.** Export / Import settings (the backup
+  now also carries the 3.4 settings), **Reset settings**,
+  App lock, Share over Wi-Fi, Clear playback history, Check
+  for updates; About shows version, package, the playback
+  engines (MediaPlayer · LibVLC 3.6.4) and the source link.
+- **The player screen is flat.** No more glass pills on the
+  main controls: a subtle scrim behind the top and bottom
+  rows keeps the white controls readable, and the Glass
+  intensity setting still drives the in-player sheet and the
+  optional glass seekbar. Top bar: back, the filename (tap =
+  Media info), the **decoder badge** — HW or SW for the
+  decode path actually running; tapping it opens a menu with
+  the three real choices (Framework engine / VLC hardware /
+  VLC software) and switches live at the current position —
+  then Queue, Audio track, Subtitles (CC) and the hamburger
+  menu (the old ⋮ menu, PiP included). Centre: previous ·
+  big play/pause · next only (double-tap seek stays, using
+  the seek increment). Above the seekbar: "00:01 / 25:40"
+  combined time, speed as plain text (tap = picker) and a
+  rotate button. The seekbar keeps its thumbnail-preview
+  bubble. Bottom row, six evenly spaced: Lock, Aspect, Zoom
+  (100→125→150→200% presets), Background play, Shuffle,
+  Repeat. Minimal UI now hides the top-right icon group and
+  the bottom row, leaving filename, centre, time and seekbar.
+- **Honest exclusions.** There is **no "Tunneled playback"
+  setting**: neither the framework engine nor LibVLC's
+  Android API exposes tunneled playback, so the row does not
+  exist rather than pretend. There is **no "Delete thumbnail
+  cache" row**: VYRON keeps no on-disk thumbnail cache (its
+  self-generated frames live in memory only), so there is
+  nothing to delete. Subtitle encoding applies only where
+  VYRON parses the file itself — the VLC engine always
+  detects encoding itself, and the row says so. Bold and
+  background style plain subtitles in VLC mode; styled ASS
+  subtitles keep their own look there unless Embedded styles
+  is off.
+
 ## Phase status (honest) — updated for 3.2
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -672,8 +778,8 @@ controls appear only in VLC mode.
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 3.3 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 / 3.1 / 3.2 — same package, same
+sources" for your browser/file manager when Android asks). 3.4 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 / 3.1 / 3.2 / 3.3 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5). Note the 3.1 APK is
 ~43 MB (the bundled VLC engine); earlier versions were ~0.3 MB.

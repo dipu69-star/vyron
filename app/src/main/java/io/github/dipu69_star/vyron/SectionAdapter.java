@@ -31,16 +31,19 @@ public class SectionAdapter extends BaseAdapter {
     private static final int TYPE_VIDEO = 1;
 
     private final LayoutInflater inflater;
+    private final Context appContext;
     private final int accentColor;
     private final List<Object> items = new ArrayList<>();
     /** Header title -> videos under it, in display order (the play queue). */
     private final Map<String, List<VideoItem>> sections = new HashMap<>();
     private Map<String, VyronDb.State> states = new HashMap<>();
+    private String lastPlayedKey;
     private boolean selecting = false;
     private Set<String> selected = new HashSet<>();
 
     public SectionAdapter(Context context) {
         this.inflater = LayoutInflater.from(context);
+        this.appContext = context.getApplicationContext();
         TypedValue tv = new TypedValue();
         this.accentColor = context.getTheme().resolveAttribute(R.attr.vyronAccent, tv, true)
                 ? tv.data : Color.MAGENTA;
@@ -69,6 +72,7 @@ public class SectionAdapter extends BaseAdapter {
 
     public void setStates(Map<String, VyronDb.State> newStates) {
         states = newStates != null ? newStates : new HashMap<>();
+        lastPlayedKey = GridAdapter.lastPlayedKeyOf(states);
         notifyDataSetChanged();
     }
 
@@ -152,6 +156,7 @@ public class SectionAdapter extends BaseAdapter {
             h.favStar = convertView.findViewById(R.id.fav_star);
             h.progress = convertView.findViewById(R.id.row_progress);
             h.newBadge = convertView.findViewById(R.id.new_badge);
+            h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
             h.check = convertView.findViewById(R.id.row_check);
             convertView.setTag(h);
         } else {
@@ -169,7 +174,10 @@ public class SectionAdapter extends BaseAdapter {
 
         VyronDb.State st = states.get(v.key());
         h.favStar.setVisibility(st != null && st.favorite ? View.VISIBLE : View.GONE);
-        h.newBadge.setVisibility(GridAdapter.isNew(st) ? View.VISIBLE : View.GONE);
+        h.newBadge.setVisibility(GridAdapter.isNewlyAdded(v,
+                AppSettings.newDays(appContext)) ? View.VISIBLE : View.GONE);
+        h.lastPlayedBadge.setVisibility(AppSettings.markLastPlayed(appContext)
+                && v.key().equals(lastPlayedKey) ? View.VISIBLE : View.GONE);
         boolean isSelected = selecting && selected.contains(v.key());
         h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
         h.check.setChecked(isSelected);
@@ -208,6 +216,7 @@ public class SectionAdapter extends BaseAdapter {
         TextView favStar;
         ProgressBar progress;
         TextView newBadge;
+        TextView lastPlayedBadge;
         CheckBox check;
     }
 }

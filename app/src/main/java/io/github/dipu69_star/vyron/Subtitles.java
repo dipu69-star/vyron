@@ -78,12 +78,54 @@ public final class Subtitles {
         }
     }
 
+    /** decode() with an optional forced charset (see parse). */
+    private static String decodeWith(byte[] bytes, String charsetName) {
+        if (bytes == null || bytes.length == 0) return "";
+        if (charsetName == null || "auto".equals(charsetName)) {
+            return decode(bytes);
+        }
+        try {
+            java.nio.charset.Charset cs =
+                    java.nio.charset.Charset.forName(charsetName);
+            int offset = 0;
+            // A BOM, when present, still wins over the forced choice
+            // for UTF-16: the two BOM bytes are not content.
+            if (bytes.length >= 2) {
+                int b0 = bytes[0] & 0xFF;
+                int b1 = bytes[1] & 0xFF;
+                if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF)) {
+                    return decode(bytes);
+                }
+                if (cs == StandardCharsets.UTF_8
+                        && b0 == 0xEF && b1 == 0xBB
+                        && bytes.length >= 3 && (bytes[2] & 0xFF) == 0xBF) {
+                    offset = 3;
+                }
+            }
+            return new String(bytes, offset, bytes.length - offset, cs);
+        } catch (Exception e) {
+            return decode(bytes);
+        }
+    }
+
     // ------------------------------------------------------------------
     // Entry point
     // ------------------------------------------------------------------
 
     public static List<Cue> parse(byte[] bytes) {
-        String text = decode(bytes);
+        return parse(bytes, null);
+    }
+
+    /**
+     * As {@link #parse(byte[])}, with an explicit charset for the
+     * file's bytes (the Settings "Subtitle text encoding" choice).
+     * A null or "auto" charset keeps the auto-detection in
+     * {@link #decode(byte[])}; a named charset is used as-is, with
+     * a UTF-16 BOM still honoured when present. Unknown charsets
+     * fall back to auto-detection rather than failing the load.
+     */
+    public static List<Cue> parse(byte[] bytes, String charsetName) {
+        String text = decodeWith(bytes, charsetName);
         if (text == null || text.isEmpty()) return new ArrayList<>();
         List<Cue> cues = looksLikeAss(text) ? parseAss(text) : parseCueBlocks(text);
         Collections.sort(cues, new Comparator<Cue>() {

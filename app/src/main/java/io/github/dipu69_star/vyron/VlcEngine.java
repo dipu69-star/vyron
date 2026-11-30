@@ -61,6 +61,26 @@ final class VlcEngine {
     // options on every play(): relative font size + 0xRRGGBB colour.
     private int subRelFontSize = 32;
     private int subColorRgb = 0xFFFFFF;
+    /** Hardware-decoding mode this engine instance was built with. */
+    private int hwModeUsed = AppSettings.HW_AUTO;
+
+    /** The decode mode in force for this instance (3.4 badge). */
+    int hwDecodeMode() {
+        return hwModeUsed;
+    }
+
+    // More freetype style (3.4), all confirmed present in the
+    // bundled libvlc's option table: freetype-bold ("Force bold")
+    // and freetype-background-opacity (0–255). The background
+    // colour is pinned to black when a background is drawn.
+    private boolean subBold = false;
+    private int subBgOpacity = 0;
+    // Embedded styles (3.4): when off, subtitles render through
+    // VLC's plain freetype text renderer instead of libass, so ASS
+    // files show as plain text. "text-renderer" is a real libvlc
+    // config key; as a media option it selects the renderer for
+    // this item only.
+    private boolean embeddedStyles = true;
     // Video filter values for the "adjust" filter, applied as media
     // options on every play() (3.2). Native filter units; 1.0 is
     // neutral for all three. LibVLC's Java API has no video-adjust
@@ -91,6 +111,10 @@ final class VlcEngine {
 
     VlcEngine(Context context, SurfaceView surface, Listener listener) {
         this.listener = listener;
+        // The decode mode this instance is built with (3.4): the
+        // player's HW/SW badge reads it, so the badge always
+        // reflects the engine actually running.
+        hwModeUsed = AppSettings.hwDecode(context);
         libVlc = newLibVlc(context);
         player = new MediaPlayer(libVlc);
         vout = player.getVLCVout();
@@ -199,6 +223,16 @@ final class VlcEngine {
         media.addOption(":freetype-rel-fontsize=" + subRelFontSize);
         media.addOption(":freetype-color="
                 + String.format(java.util.Locale.US, "0x%06X", subColorRgb));
+        if (subBold) {
+            media.addOption(":freetype-bold=1");
+        }
+        if (subBgOpacity > 0) {
+            media.addOption(":freetype-background-color=0x000000");
+            media.addOption(":freetype-background-opacity=" + subBgOpacity);
+        }
+        if (!embeddedStyles) {
+            media.addOption(":text-renderer=freetype");
+        }
         // Video filters (3.2): the adjust filter joins the chain
         // only when at least one value leaves its neutral 1.0 — an
         // all-default picture keeps the plain chain, exactly as if
@@ -231,6 +265,18 @@ final class VlcEngine {
     void setSubtitleStyle(int relFontSize, int colorRgb) {
         subRelFontSize = relFontSize;
         subColorRgb = colorRgb & 0xFFFFFF;
+    }
+
+    /**
+     * Bold + background + embedded-styles switches for the subtitle
+     * renderer (3.4), applied as media options on the next play.
+     * {@code bgOpacity} is 0–255 (0 = no background box).
+     */
+    void setSubtitleLook(boolean bold, int bgOpacity,
+                         boolean embeddedStylesOn) {
+        subBold = bold;
+        subBgOpacity = Math.max(0, Math.min(255, bgOpacity));
+        embeddedStyles = embeddedStylesOn;
     }
 
     /**

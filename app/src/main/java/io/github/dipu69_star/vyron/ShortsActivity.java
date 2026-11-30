@@ -217,7 +217,10 @@ public class ShortsActivity extends Activity {
         prepared = false;
         completed = false;
         progress.setProgress(0);
-        db.markOpened(currentPath);
+        // Watch history (3.4): off, plays are not recorded.
+        if (AppSettings.watchHistory(this)) {
+            db.markOpened(currentPath);
+        }
         favCurrent = db.isFavorite(currentPath);
         updateFavButton();
 

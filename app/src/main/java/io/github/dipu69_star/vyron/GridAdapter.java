@@ -27,14 +27,17 @@ import java.util.Set;
 public class GridAdapter extends BaseAdapter {
 
     private final LayoutInflater inflater;
+    private final Context appContext;
     private final int accentColor;
     private final List<VideoItem> videos = new ArrayList<>();
     private Map<String, VyronDb.State> states = new HashMap<>();
+    private String lastPlayedKey;
     private boolean selecting = false;
     private Set<String> selected = new HashSet<>();
 
     public GridAdapter(Context context) {
         this.inflater = LayoutInflater.from(context);
+        this.appContext = context.getApplicationContext();
         TypedValue tv = new TypedValue();
         this.accentColor = context.getTheme().resolveAttribute(R.attr.vyronAccent, tv, true)
                 ? tv.data : Color.MAGENTA;
@@ -53,7 +56,33 @@ public class GridAdapter extends BaseAdapter {
 
     public void setStates(Map<String, VyronDb.State> newStates) {
         states = newStates != null ? newStates : new HashMap<>();
+        lastPlayedKey = lastPlayedKeyOf(states);
         notifyDataSetChanged();
+    }
+
+    /** Key of the most recently played video in the map, or null. */
+    static String lastPlayedKeyOf(Map<String, VyronDb.State> states) {
+        String best = null;
+        long bestTs = 0;
+        for (Map.Entry<String, VyronDb.State> e : states.entrySet()) {
+            VyronDb.State s = e.getValue();
+            if (s != null && s.lastPlayed > bestTs) {
+                bestTs = s.lastPlayed;
+                best = e.getKey();
+            }
+        }
+        return best;
+    }
+
+    /**
+     * "Newly added" test (3.4): the video entered the library
+     * within the last {@code days} days. Before 3.4 the NEW badge
+     * meant "never played"; the Settings slider now drives it.
+     */
+    static boolean isNewlyAdded(VideoItem v, int days) {
+        if (v == null || days <= 0 || v.dateAddedSec <= 0) return false;
+        long nowSec = System.currentTimeMillis() / 1000L;
+        return nowSec - v.dateAddedSec <= days * 86400L;
     }
 
     public void setSelection(boolean selecting, Set<String> selectedKeys) {
@@ -82,17 +111,13 @@ public class GridAdapter extends BaseAdapter {
         return true;
     }
 
-    /** A video counts as NEW until it has been played at least once. */
-    static boolean isNew(VyronDb.State st) {
-        return st == null || (st.playCount == 0 && st.position == 0 && !st.completed);
-    }
-
     private static class Holder {
         ImageView thumb;
         TextView title;
         TextView meta;
         TextView favStar;
         TextView newBadge;
+        TextView lastPlayedBadge;
         TextView durationBadge;
         CheckBox check;
     }
@@ -108,6 +133,7 @@ public class GridAdapter extends BaseAdapter {
             h.meta = convertView.findViewById(R.id.meta);
             h.favStar = convertView.findViewById(R.id.fav_star);
             h.newBadge = convertView.findViewById(R.id.new_badge);
+            h.lastPlayedBadge = convertView.findViewById(R.id.last_played_badge);
             h.durationBadge = convertView.findViewById(R.id.duration_badge);
             h.check = convertView.findViewById(R.id.row_check);
             convertView.setTag(h);
@@ -128,7 +154,10 @@ public class GridAdapter extends BaseAdapter {
 
         VyronDb.State st = states.get(v.key());
         h.favStar.setVisibility(st != null && st.favorite ? View.VISIBLE : View.GONE);
-        h.newBadge.setVisibility(isNew(st) ? View.VISIBLE : View.GONE);
+        h.newBadge.setVisibility(isNewlyAdded(v,
+                AppSettings.newDays(appContext)) ? View.VISIBLE : View.GONE);
+        h.lastPlayedBadge.setVisibility(AppSettings.markLastPlayed(appContext)
+                && v.key().equals(lastPlayedKey) ? View.VISIBLE : View.GONE);
 
         boolean isSelected = selecting && selected.contains(v.key());
         h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);

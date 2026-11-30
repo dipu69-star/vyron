@@ -156,7 +156,8 @@ public class PlayerActivity extends Activity {
 
     private static final float[] SPEEDS =
             {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
-    private static final long HIDE_DELAY_MS = 3000;
+    // (3.4: the fixed 3 s hide delay became the Controller timeout
+    // setting — see controllerTimeoutMs().)
     private static final long TICK_MS = 500;
     private static final long DOUBLE_TAP_MS = 300;
     private static final long LONG_PRESS_MS = 500;
@@ -203,12 +204,17 @@ public class PlayerActivity extends Activity {
     /** Chrome hidden while Minimal UI is on (3.1 clean pass). */
     private final List<View> minimalHiddenViews = new ArrayList<>();
 
-    // Glass redesign (3.0)
-    private LinearLayout titlePill;
-    private ImageView titleCamIcon;
-    private ImageView titleChevron;
+    // Flat redesign (3.4): the title is a plain TextView now (no
+    // pill), the centre cluster has no glow halo — centreGlow stays
+    // declared but is never assigned, so startGlow/stopGlow no-op.
     private View centreGlow;
     private ImageButton repeatBtn;
+    private TextView decoderBtn;
+    private ImageButton shuffleBtn;
+    private View topBar;
+    private View bottomBlock;
+    /** Set once the preferred-language pass ran for this VLC item. */
+    private boolean vlcLangApplied;
     /** Pulse animating the centre glow; runs only while visible. */
     private AnimatorSet glowPulse;
     /** Generation counter guarding the controls fade end-action. */
@@ -537,6 +543,9 @@ public class PlayerActivity extends Activity {
         }
         currentSpeed = AppSettings.defaultSpeed(this);
         seekSecondsSetting = AppSettings.seekSeconds(this);
+        // Player start orientation (3.4): the Settings choice is the
+        // default; the rotate button overrides it for the session.
+        orientationMode = AppSettings.screenOrientation(this);
 
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (audioManager != null) {
@@ -591,10 +600,10 @@ public class PlayerActivity extends Activity {
         backgroundBtn = findViewById(R.id.btn_background);
         seekRow = findViewById(R.id.seek_row);
         seekFx = findViewById(R.id.seek_fx);
-        titlePill = findViewById(R.id.title_pill);
-        titleCamIcon = findViewById(R.id.title_cam_icon);
-        titleChevron = findViewById(R.id.title_chevron);
-        centreGlow = findViewById(R.id.centre_glow);
+        decoderBtn = findViewById(R.id.btn_decoder);
+        shuffleBtn = findViewById(R.id.btn_shuffle);
+        topBar = findViewById(R.id.top_bar);
+        bottomBlock = findViewById(R.id.bottom_block);
         repeatBtn = findViewById(R.id.btn_repeat);
 
         scaleDetector = new ScaleGestureDetector(this,
@@ -648,15 +657,14 @@ public class PlayerActivity extends Activity {
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         playPauseBtn.setOnClickListener(v -> togglePlayPause());
         playCenterBtn.setOnClickListener(v -> togglePlayPause());
-        findViewById(R.id.btn_rew).setOnClickListener(v -> seekBy(-seekMs()));
-        findViewById(R.id.btn_ff).setOnClickListener(v -> seekBy(seekMs()));
         findViewById(R.id.btn_prev).setOnClickListener(v -> playPrevious());
         findViewById(R.id.btn_next).setOnClickListener(v -> playNext());
-        speedBtn.setOnClickListener(v -> cycleSpeed());
+        // Speed is plain text now (3.4): tap opens the speed picker
+        // instead of cycling.
+        speedBtn.setOnClickListener(v -> showSpeedDialog());
         findViewById(R.id.btn_rotate).setOnClickListener(v -> cycleOrientation());
         findViewById(R.id.btn_lock).setOnClickListener(v -> lockControls());
         findViewById(R.id.btn_aspect).setOnClickListener(v -> cycleAspect());
-        findViewById(R.id.btn_pip).setOnClickListener(v -> enterPip());
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
         findViewById(R.id.btn_subs).setOnClickListener(v -> showSubtitleMenu());
         // Same handoff as the overflow menu's background-play item (2.7).
@@ -664,31 +672,35 @@ public class PlayerActivity extends Activity {
         ImageButton moreBtn = findViewById(R.id.btn_more);
         moreBtn.setOnClickListener(v -> showOverflow(moreBtn));
         unlockBtn.setOnClickListener(v -> unlockControls());
-        // Title pill (3.0): tapping it opens Media info — the same
-        // panel as the sheet row and the overflow item.
-        titlePill.setOnClickListener(v -> showMediaInfo());
-        // Repeat (3.0): surfaced from the overflow menu; one shared
-        // cycle action, the icon reflects the state.
+        // Filename (3.4): tapping it opens Media info — the same
+        // panel as the sheet row and the hamburger item.
+        playerTitle.setOnClickListener(v -> showMediaInfo());
+        // Decoder badge (3.4): tap opens the engine menu.
+        decoderBtn.setOnClickListener(v -> showDecoderMenu(decoderBtn));
+        findViewById(R.id.btn_queue).setOnClickListener(v -> showQueueDialog());
+        findViewById(R.id.btn_zoom).setOnClickListener(v -> cycleZoom());
+        shuffleBtn.setOnClickListener(v -> toggleShuffle());
+        // Repeat: one shared cycle action, the icon reflects the state.
         repeatBtn.setOnClickListener(v -> cycleRepeat());
-        // Speed pill chevron (3.0): "1.0× ⌄", tinted with the text.
-        speedBtn.setCompoundDrawablesWithIntrinsicBounds(null, null,
-                getDrawable(R.drawable.ic_chevron_down), null);
-        speedBtn.setCompoundDrawablePadding(dp(4));
-        // Minimal UI (3.1): everything outside the keep-set — the
-        // filename pill + ⋮ on top, rewind/play/forward in the centre,
-        // seek bar + lock + speed at the bottom.
+        // Minimal UI (3.4 wiring): hides the top-right icon group
+        // (decoder, queue, audio, subtitles), the back button and
+        // the whole bottom icon row; filename, hamburger, centre
+        // transport, the time/speed row and the seek bar stay.
         minimalHiddenViews.add(findViewById(R.id.btn_back));
+        minimalHiddenViews.add(decoderBtn);
+        minimalHiddenViews.add(findViewById(R.id.btn_queue));
         minimalHiddenViews.add(findViewById(R.id.btn_audio));
         minimalHiddenViews.add(findViewById(R.id.btn_subs));
-        minimalHiddenViews.add(findViewById(R.id.btn_pip));
-        minimalHiddenViews.add(prevBtn);
-        minimalHiddenViews.add(nextBtn);
+        minimalHiddenViews.add(findViewById(R.id.btn_lock));
         minimalHiddenViews.add(findViewById(R.id.btn_aspect));
+        minimalHiddenViews.add(findViewById(R.id.btn_zoom));
         minimalHiddenViews.add(backgroundBtn);
+        minimalHiddenViews.add(shuffleBtn);
         minimalHiddenViews.add(repeatBtn);
         minimalHiddenViews.add(findViewById(R.id.btn_rotate));
         applyPlayerPanelSettings();
         applyMinimalUi();
+        updateDecoderBadge();
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -726,6 +738,7 @@ public class PlayerActivity extends Activity {
             mp.setOnTimedTextListener((player, text) -> onEmbeddedTimedText(text));
             restoreTrackMemory(mp);
             applyFrameworkSubtitles();
+            applyPreferredLanguagesFramework(mp);
             mp.setOnVideoSizeChangedListener((m, w, h) -> {
                 if (w > 0 && h > 0) {
                     videoWidth = w;
@@ -774,11 +787,41 @@ public class PlayerActivity extends Activity {
             return true;
         });
 
+        // Remember brightness (3.4): restore the stored level.
+        if (AppSettings.rememberBrightness(this)) {
+            float b = AppSettings.brightnessValue(this);
+            if (b >= 0f) setBrightness(b);
+        }
+        // Pause on disconnect (3.4): Android broadcasts when the
+        // audio output device goes away (unplug / Bluetooth drop).
+        try {
+            registerReceiver(noisyReceiver, new android.content.IntentFilter(
+                    AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        } catch (Exception ignored) {
+        }
+
         handler.post(tickRunnable);
         handler.postDelayed(saveRunnable, 5000);
         loadItem(qIndex);
         scheduleHide();
     }
+
+    /** Headset-disconnect pause (3.4); see Settings → Audio. */
+    private final android.content.BroadcastReceiver noisyReceiver =
+            new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(android.content.Context context,
+                                      android.content.Intent intent) {
+                    if (!AppSettings.pauseOnDisconnect(PlayerActivity.this)) {
+                        return;
+                    }
+                    if (prepared && engPlaying()) {
+                        engPause();
+                        updatePlayPauseIcon();
+                        updateScreenOnFlag();
+                    }
+                }
+            };
 
     // ------------------------------------------------------------------
     // Queue handling (2.0)
@@ -844,7 +887,11 @@ public class PlayerActivity extends Activity {
         seekBar.setProgress(0);
         timeCurrent.setText("0:00");
         timeTotal.setText("0:00");
-        db.markOpened(currentPath);
+        // Watch history (3.4): off, plays are not recorded (resume
+        // positions still save — they are not history).
+        if (AppSettings.watchHistory(this)) {
+            db.markOpened(currentPath);
+        }
         favCurrent = db.isFavorite(currentPath);
         teardownVlc();
         restorePerVideoMemory();
@@ -1037,6 +1084,7 @@ public class PlayerActivity extends Activity {
             vlc = new VlcEngine(this, vlcSurface, vlcListener);
         }
         vlcMode = true;
+        vlcLangApplied = false;
         vlcDetachedBg = false;
         prepared = false;
         completed = false;
@@ -1077,6 +1125,20 @@ public class PlayerActivity extends Activity {
         int[] relSizes = {16, 32, 48, 64};
         vlc.setSubtitleStyle(relSizes[AppSettings.subSize(this)],
                 AppSettings.subColorValue(this));
+        // Bold / background / embedded styles (3.4), mirroring the
+        // framework renderer's switches: the background opacity
+        // follows the same background style choice (None = 0,
+        // Translucent = 160, Solid = 230), gated by its master
+        // switch. These are freetype options: they style plain
+        // subtitles; styled ASS keeps its own look via libass
+        // unless Embedded styles is off (plain renderer).
+        int bgOpacity = 0;
+        if (AppSettings.subBgOn(this)) {
+            int bg = AppSettings.subBg(this);
+            bgOpacity = bg == 2 ? 230 : bg == 1 ? 160 : 0;
+        }
+        vlc.setSubtitleLook(AppSettings.subBold(this), bgOpacity,
+                AppSettings.embeddedStyles(this));
     }
 
     /**
@@ -1135,6 +1197,7 @@ public class PlayerActivity extends Activity {
     private void teardownVlc() {
         if (vlc != null) vlc.stop();
         vlcMode = false;
+        updateDecoderBadge();
         vlcDetachedBg = false;
         vlcExtSubPath = null;
         vlcExtSubSource = null;
@@ -1157,6 +1220,8 @@ public class PlayerActivity extends Activity {
             if (!vlcMode) return;
             prepared = true;
             requestAudioFocus();
+            applyPreferredLanguagesVlc();
+            updateDecoderBadge();
             applySpeed();
             updatePlayPauseIcon();
             updateScreenOnFlag();
@@ -1265,7 +1330,7 @@ public class PlayerActivity extends Activity {
                 if (path != null && vlc.addSubtitle(path)) {
                     vlcExtSubPath = path;
                     vlcExtSubSource = source;
-                    db.setSubMemory(currentPath, -1, source);
+                    if (memOn()) db.setSubMemory(currentPath, -1, source);
                     Toast.makeText(PlayerActivity.this, "Subtitle loaded",
                             Toast.LENGTH_SHORT).show();
                 } else {
@@ -1512,14 +1577,15 @@ public class PlayerActivity extends Activity {
                                 AudioManager.STREAM_MUSIC) < maxVolume) {
                     applyVolumePct(Math.round(audioManager.getStreamVolume(
                             AudioManager.STREAM_MUSIC) * 100f / maxVolume),
-                            true);
+                            true, false);
                 }
                 startVolumePct = currentVolumePct();
                 startBrightness = currentBrightness();
                 startPosition = prepared ? engPosition() : 0;
                 startSpeed = currentSpeed;
                 handler.removeCallbacks(hideIndicatorsRunnable);
-                if (!locked && prepared && zoomScale <= 1f) {
+                if (!locked && prepared && zoomScale <= 1f
+                        && AppSettings.gestLongPress(PlayerActivity.this)) {
                     handler.removeCallbacks(longPressRunnable);
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
                 }
@@ -1528,6 +1594,10 @@ public class PlayerActivity extends Activity {
             case MotionEvent.ACTION_MOVE: {
                 if (locked) return true;
                 if (zoomScale > 1f) {
+                    // Pan gesture off (3.4): the drag does nothing.
+                    if (!AppSettings.gestPan(PlayerActivity.this)) {
+                        return true;
+                    }
                     // Zoomed (2.3): one finger pans the video, MX-style;
                     // brightness / volume / seek swipes stay disabled
                     // until the zoom is reset.
@@ -1598,18 +1668,25 @@ public class PlayerActivity extends Activity {
                 }
                 float height = Math.max(1f, v.getHeight());
                 if (gestureMode == GESTURE_BRIGHTNESS) {
-                    float next = clamp01(startBrightness + (-dy / height));
+                    // Sensitivity (3.4): the setting scales the swipe
+                    // distance per unit; 0.5 (default) is the pre-3.4
+                    // feel, so the factor is sens x 2.
+                    float next = clamp01(startBrightness + (-dy / height)
+                            * (AppSettings.brightnessSens(this) * 2f));
                     setBrightness(next);
                     showPill(true, next);
                 } else if (gestureMode == GESTURE_VOLUME) {
                     // 0–200% (3.3): a full-height swipe sweeps the
                     // whole scale; applyVolumePct maps it onto the
                     // stream (0–100%) plus the engine boost (>100%).
-                    int next = Math.round(
-                            startVolumePct + (-dy / height) * 200f);
-                    next = Math.max(0, Math.min(200, next));
+                    int next = Math.round(startVolumePct
+                            + (-dy / height) * 200f
+                            * (AppSettings.volumeSens(this) * 2f));
+                    // Volume boost off (3.4) caps the gesture at 100%.
+                    int cap = AppSettings.volumeBoost(this) ? 200 : 100;
+                    next = Math.max(0, Math.min(cap, next));
                     if (next != volumePct) {
-                        applyVolumePct(next, true);
+                        applyVolumePct(next, true, true);
                     }
                     showVolumePill(next);
                 } else if (gestureMode == GESTURE_SPEED && prepared) {
@@ -1629,7 +1706,8 @@ public class PlayerActivity extends Activity {
                 } else if (gestureMode == GESTURE_SEEK && prepared) {
                     int dur = engDuration();
                     if (dur > 0) {
-                        int delta = (int) (dx / Math.max(1f, v.getWidth()) * dur);
+                        int delta = (int) (dx / Math.max(1f, v.getWidth())
+                                * dur * (AppSettings.seekSens(this) * 2f));
                         int target = Math.max(0, Math.min(dur, startPosition + delta));
                         pendingSeekTarget = target;
                         showSeekIndicator(target, target - startPosition);
@@ -1805,6 +1883,19 @@ public class PlayerActivity extends Activity {
             scheduleHide();
             return;
         }
+        // Double-tap action (3.4): the Settings choice decides what
+        // a double tap means. Seek keeps the classic layout (sides
+        // seek, centre toggles play/pause).
+        int dtAction = AppSettings.doubleTapAction(this);
+        if (dtAction == AppSettings.DT_DISABLED) {
+            scheduleHide();
+            return;
+        }
+        if (dtAction == AppSettings.DT_PLAY_PAUSE) {
+            togglePlayPause();
+            scheduleHide();
+            return;
+        }
         float w = Math.max(1f, v.getWidth());
         if (x < w / 3f || x > 2f * w / 3f) {
             if (AppSettings.playerBool(this,
@@ -1968,6 +2059,9 @@ public class PlayerActivity extends Activity {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.screenBrightness = clamp01(fraction);
         getWindow().setAttributes(lp);
+        if (AppSettings.rememberBrightness(this)) {
+            AppSettings.setBrightnessValue(this, clamp01(fraction));
+        }
     }
 
     private static float clamp01(float v) {
@@ -2197,7 +2291,7 @@ public class PlayerActivity extends Activity {
     private void showUnlockBriefly() {
         unlockBtn.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideUnlockRunnable);
-        handler.postDelayed(hideUnlockRunnable, HIDE_DELAY_MS);
+        handler.postDelayed(hideUnlockRunnable, controllerTimeoutMs());
     }
 
     // ------------------------------------------------------------------
@@ -2208,7 +2302,7 @@ public class PlayerActivity extends Activity {
         aspectMode = (aspectMode + 1) % ASPECT_NAMES.length;
         applyAspect();
         // Per-video memory (2.3): this video reopens in this aspect mode.
-        db.setAspectMemory(currentPath, aspectMode);
+        if (memOn()) db.setAspectMemory(currentPath, aspectMode);
         Toast.makeText(this, "Aspect: " + ASPECT_NAMES[aspectMode],
                 Toast.LENGTH_SHORT).show();
         scheduleHide();
@@ -2398,7 +2492,7 @@ public class PlayerActivity extends Activity {
                                 } catch (Exception ignored) {
                                 }
                                 // Per-video memory (2.3).
-                                db.setAudioTrack(currentPath, indices.get(which));
+                                if (memOn()) db.setAudioTrack(currentPath, indices.get(which));
                                 dialog.dismiss();
                             })
                     .setNegativeButton("Cancel", null)
@@ -2556,7 +2650,7 @@ public class PlayerActivity extends Activity {
                         vlc.setSpuTrack(-1);
                         vlcExtSubPath = null;
                         vlcExtSubSource = null;
-                        db.setSubMemory(currentPath, -1, null);
+                        if (memOn()) db.setSubMemory(currentPath, -1, null);
                     } else if (action == 1) {
                         // Any listed track (embedded, or the external
                         // file's slave track) — session state only:
@@ -2570,7 +2664,7 @@ public class PlayerActivity extends Activity {
                         // without :sub-file, at the same position.
                         vlcExtSubPath = null;
                         vlcExtSubSource = null;
-                        db.setSubMemory(currentPath, -1, null);
+                        if (memOn()) db.setSubMemory(currentPath, -1, null);
                         vlc.play(qUris.get(qIndex), null, vlcOptions,
                                 engPosition());
                         Toast.makeText(PlayerActivity.this,
@@ -2686,7 +2780,7 @@ public class PlayerActivity extends Activity {
                         showSubtitleSettings();
                     } else if (action == 4) {
                         clearExternalSubtitles();
-                        db.setSubMemory(currentPath, -1, null);
+                        if (memOn()) db.setSubMemory(currentPath, -1, null);
                         Toast.makeText(PlayerActivity.this,
                                 "External subtitle removed",
                                 Toast.LENGTH_SHORT).show();
@@ -2703,7 +2797,7 @@ public class PlayerActivity extends Activity {
         deselectEmbeddedSubtitle();
         embeddedSubActive = false;
         if (subtitleText != null) subtitleText.setVisibility(View.GONE);
-        db.setSubMemory(currentPath, -1, null);
+        if (memOn()) db.setSubMemory(currentPath, -1, null);
     }
 
     private void selectEmbeddedSubtitle(int trackIndex) {
@@ -2714,7 +2808,7 @@ public class PlayerActivity extends Activity {
             embeddedSubActive = true;
         } catch (Exception ignored) {
         }
-        db.setSubMemory(currentPath, trackIndex, null);
+        if (memOn()) db.setSubMemory(currentPath, trackIndex, null);
     }
 
     private void deselectEmbeddedSubtitle() {
@@ -2840,7 +2934,8 @@ public class PlayerActivity extends Activity {
             } catch (Exception ignored) {
             }
             final List<Subtitles.Cue> cues =
-                    bytes == null ? null : Subtitles.parse(bytes);
+                    bytes == null ? null : Subtitles.parse(bytes,
+                            AppSettings.subEncoding(PlayerActivity.this));
             handler.post(() -> {
                 if (seq != subLoadSeq || isFinishing() || vlcMode
                         || currentPath == null
@@ -2856,7 +2951,7 @@ public class PlayerActivity extends Activity {
                     } else if (remember) {
                         // A remembered subtitle that vanished: forget it
                         // quietly instead of failing on every open.
-                        db.setSubMemory(currentPath, -2, null);
+                        if (memOn()) db.setSubMemory(currentPath, -2, null);
                     }
                     return;
                 }
@@ -2867,7 +2962,7 @@ public class PlayerActivity extends Activity {
                 extSubSource = source;
                 lastCueIndex = -1;
                 if (remember) {
-                    db.setSubMemory(currentPath, -1, source);
+                    if (memOn()) db.setSubMemory(currentPath, -1, source);
                 }
                 if (!silent) {
                     Toast.makeText(PlayerActivity.this,
@@ -2950,11 +3045,16 @@ public class PlayerActivity extends Activity {
         pendingSubUri = null;
         VyronDb.State st = db.getState(currentPath);
         if (st != null) {
-            pendingAudioTrack = st.audioTrack;
-            pendingSubTrack = st.subTrack;
-            pendingSubUri = st.subUri;
-            aspectMode = st.aspect >= 0 && st.aspect < ASPECT_NAMES.length
-                    ? st.aspect : ASPECT_FIT;
+            // Remember selections (3.4) is the master switch for the
+            // per-file track/aspect memory: off, every video starts
+            // with the engine's own defaults.
+            if (AppSettings.rememberSelections(this)) {
+                pendingAudioTrack = st.audioTrack;
+                pendingSubTrack = st.subTrack;
+                pendingSubUri = st.subUri;
+                aspectMode = st.aspect >= 0 && st.aspect < ASPECT_NAMES.length
+                        ? st.aspect : ASPECT_FIT;
+            }
             // Per-video speed memory (2.4): this video's own speed wins;
             // unset falls back to the global default.
             currentSpeed = st.speed > 0
@@ -2970,6 +3070,11 @@ public class PlayerActivity extends Activity {
         // whichever engine starts the item (3.1): the framework path
         // loads it into the text renderer (applyFrameworkSubtitles,
         // from onPrepared); the VLC path passes the file to LibVLC.
+    }
+
+    /** Remember-selections master switch (3.4), for write sites. */
+    private boolean memOn() {
+        return AppSettings.rememberSelections(this);
     }
 
     /**
@@ -3036,6 +3141,11 @@ public class PlayerActivity extends Activity {
     /** Renders the parser's preserved <i>/<b>/<u> markers as spans. */
     private CharSequence renderCueText(String raw) {
         if (raw == null) return "";
+        if (!AppSettings.embeddedStyles(this)) {
+            // Embedded styles off (3.4): the markers the parser kept
+            // are dropped, so the cue shows as plain text.
+            return raw.replaceAll("<[^>]+>", "");
+        }
         if (!raw.contains("<")) return raw;
         SpannableStringBuilder out = new SpannableStringBuilder();
         int italicStart = -1;
@@ -3096,11 +3206,18 @@ public class PlayerActivity extends Activity {
     private void applySubtitleStyle() {
         if (subtitleText == null) return;
         // One typeface for both rendering paths: external files and
-        // embedded timed text both land on this TextView.
-        subtitleText.setTypeface(AppSettings.subTypeface(this));
+        // embedded timed text both land on this TextView. Bold
+        // (3.4) composes with the imported font: the style flag
+        // rides on whichever typeface is in force.
+        Typeface base = AppSettings.subTypeface(this);
+        subtitleText.setTypeface(base, AppSettings.subBold(this)
+                ? Typeface.BOLD : Typeface.NORMAL);
         subtitleText.setTextSize(AppSettings.subSizeSp(this));
         subtitleText.setTextColor(AppSettings.subColorValue(this));
-        subtitleText.setBackgroundColor(AppSettings.subBgValue(this));
+        // Subtitle background (3.4) is the master switch over the
+        // background style choice (None / Translucent / Solid).
+        subtitleText.setBackgroundColor(AppSettings.subBgOn(this)
+                ? AppSettings.subBgValue(this) : 0x00000000);
         float d = getResources().getDisplayMetrics().density;
         int padH = Math.round(10 * d);
         int padV = Math.round(4 * d);
@@ -3119,10 +3236,9 @@ public class PlayerActivity extends Activity {
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) subtitleText.getLayoutParams();
         float d = getResources().getDisplayMetrics().density;
-        // 3.0: the bottom block is slimmer (one button row + the
-        // seek row); 104dp clears it with a small gap (the bottom
-        // block slimmed in the 3.1 clean pass).
-        int base = Math.round(104f * d);
+        // 3.4: the bottom block is the time row + seek bar + the
+        // six-icon row; 128dp clears it with a small gap.
+        int base = Math.round(128f * d);
         int h = videoContainer != null ? videoContainer.getHeight() : 0;
         if (h <= 0) {
             // Not laid out yet: keep the base margin; onCreate's
@@ -3497,135 +3613,27 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    /** Display name of a picked document, or null when unavailable. */
-    private String fontDisplayName(Uri uri) {
-        Cursor c = null;
-        try {
-            c = getContentResolver().query(uri,
-                    new String[]{OpenableColumns.DISPLAY_NAME},
-                    null, null, null);
-            if (c != null && c.moveToFirst()) {
-                String n = c.getString(0);
-                if (n != null && !n.trim().isEmpty()) return n.trim();
-            }
-        } catch (Exception ignored) {
-            // Fall through to the path-based name below.
-        } finally {
-            if (c != null) c.close();
-        }
-        String seg = uri.getLastPathSegment();
-        if (seg != null) {
-            int slash = seg.lastIndexOf('/');
-            if (slash >= 0 && slash + 1 < seg.length()) {
-                seg = seg.substring(slash + 1);
-            }
-            if (!seg.isEmpty()) return seg;
-        }
-        return null;
-    }
-
-    /** True when the first bytes are a known sfnt font signature. */
-    private static boolean hasFontMagic(File f) {
-        try (InputStream in = new FileInputStream(f)) {
-            byte[] h = new byte[4];
-            if (in.read(h) != 4) return false;
-            if (h[0] == 0x00 && h[1] == 0x01 && h[2] == 0x00 && h[3] == 0x00) {
-                return true; // TrueType
-            }
-            String tag = new String(h, "ASCII");
-            return tag.equals("OTTO")   // OpenType/CFF
-                    || tag.equals("true")  // legacy TrueType
-                    || tag.equals("typ1")  // Type 1 in sfnt wrapper
-                    || tag.equals("ttcf"); // font collection
-        } catch (Exception e) {
-            return false;
-        }
-    }
 
     /**
-     * Imports the picked font on a background thread: copies it into
-     * private storage, validates it (extension, magic bytes, and an
-     * actual Typeface load), and only then makes it the active font.
-     * Any failure keeps the previous font untouched.
+     * Imports the picked font (the copy + validation lives in
+     * {@link FontImport} since 3.4, shared with Settings).
      */
     private void importFont(final Uri uri) {
-        Toast.makeText(this, "Importing font…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            String error = null;
-            String displayName = fontDisplayName(uri);
-            File tmp = new File(getFilesDir(), "subtitle-font.tmp");
-            try {
-                if (displayName != null) {
-                    String lower = displayName.toLowerCase(Locale.US);
-                    if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")
-                            && !lower.endsWith(".ttc")) {
-                        throw new Exception("not a .ttf or .otf font file");
-                    }
-                }
-                long total = 0;
-                try (InputStream in = getContentResolver()
-                        .openInputStream(uri);
-                     OutputStream out = new FileOutputStream(tmp)) {
-                    if (in == null) throw new Exception("could not open file");
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) > 0) {
-                        total += n;
-                        if (total > 64L * 1024 * 1024) {
-                            throw new Exception("font file too large");
-                        }
-                        out.write(buf, 0, n);
-                    }
-                }
-                if (total == 0) throw new Exception("empty file");
-                if (!hasFontMagic(tmp)) {
-                    throw new Exception("not a valid font file");
-                }
-                // The real test: the platform must load it as a typeface.
-                Typeface probe;
-                try {
-                    probe = Typeface.createFromFile(tmp);
-                } catch (Throwable t) {
-                    probe = null;
-                }
-                if (probe == null) {
-                    throw new Exception("Android could not load this font");
-                }
-                File dest = AppSettings.subFontFile(PlayerActivity.this);
-                if (dest.exists() && !dest.delete()) {
-                    throw new Exception("could not replace previous font");
-                }
-                if (!tmp.renameTo(dest)) {
-                    throw new Exception("could not store the font");
-                }
-                if (displayName == null || displayName.isEmpty()) {
-                    displayName = "Imported font";
-                }
-            } catch (Exception e) {
-                error = e.getMessage() != null
-                        ? e.getMessage() : "import failed";
-                try {
-                    if (tmp.exists()) tmp.delete();
-                } catch (Exception ignored) { }
+        Toast.makeText(this, "Importing font\u2026", Toast.LENGTH_SHORT).show();
+        FontImport.importAsync(this, uri, (name, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (error != null) {
+                Toast.makeText(PlayerActivity.this,
+                        "Font not imported: " + error,
+                        Toast.LENGTH_LONG).show();
+            } else {
+                applySubtitleStyle();
+                Toast.makeText(PlayerActivity.this,
+                        "Subtitle font: " + name,
+                        Toast.LENGTH_SHORT).show();
             }
-            final String failure = error;
-            final String name = displayName;
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                if (failure != null) {
-                    Toast.makeText(PlayerActivity.this,
-                            "Font not imported: " + failure,
-                            Toast.LENGTH_LONG).show();
-                } else {
-                    AppSettings.setSubFontName(PlayerActivity.this, name);
-                    applySubtitleStyle();
-                    Toast.makeText(PlayerActivity.this,
-                            "Subtitle font: " + name,
-                            Toast.LENGTH_SHORT).show();
-                }
-                scheduleHide();
-            });
-        }, "vyron-font-import").start();
+            scheduleHide();
+        });
     }
 
     // ------------------------------------------------------------------
@@ -3710,11 +3718,9 @@ public class PlayerActivity extends Activity {
     }
 
     private int accentColorValue() {
-        switch (AppSettings.accent(this)) {
-            case AppSettings.ACCENT_PURPLE: return getColor(R.color.accent_purple);
-            case AppSettings.ACCENT_BLUE: return getColor(R.color.accent_blue);
-            default: return getColor(R.color.accent_cyan);
-        }
+        // 3.4: one precedence everywhere — dynamic colour, then
+        // the seasonal tint, then the manual accent.
+        return AppSettings.accentColorValue(this);
     }
 
     private int dp(float v) {
@@ -3728,10 +3734,12 @@ public class PlayerActivity extends Activity {
      * create and after every sheet toggle.
      */
     /**
-     * Minimal player UI (3.1 clean pass): ON keeps only the filename
-     * pill + ⋮ menu (top), rewind/play/forward (centre) and the seek
-     * bar with lock + speed (bottom). Every hidden control remains
-     * reachable from the ⋮ menu. OFF restores the panel-settings
+     * Minimal player UI (3.4 wiring): ON hides the top-right icon
+     * group (decoder badge, queue, audio, subtitles), the back
+     * button and the whole bottom icon row — leaving the filename,
+     * the hamburger menu, the centre transport, the time/speed row
+     * and the seek bar. Every hidden control remains reachable
+     * from the hamburger menu. OFF restores the panel-settings
      * visibility exactly.
      */
     private void applyMinimalUi() {
@@ -3770,6 +3778,17 @@ public class PlayerActivity extends Activity {
                 AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
         applyMinimalUi();
 
+        // Flat layout (3.4): the main controls wear no backgrounds
+        // of their own — the XML gives them the borderless ripple,
+        // and a very subtle scrim sits behind the top and bottom
+        // rows so white glyphs stay readable on bright video. The
+        // scrim is a flat colour, not glass; the Glass intensity
+        // setting still drives the in-player sheet and the
+        // glass-seekbar option below.
+        int scrim = light ? 0x33FFFFFF : 0x26000000;
+        if (topBar != null) topBar.setBackgroundColor(scrim);
+        if (bottomBlock != null) bottomBlock.setBackgroundColor(scrim);
+
         if (AppSettings.playerBool(this, AppSettings.PS_GLASS_SEEKBAR)) {
             seekRow.setBackgroundResource(light
                     ? R.drawable.seekbar_glass_bg_light
@@ -3785,48 +3804,16 @@ public class PlayerActivity extends Activity {
                 ? R.drawable.seek_progress_white : R.drawable.seek_progress));
         styleSeekThumb();
 
-        // Glass discs (3.0): the top toolbar and the lock wear the
-        // small inset disc (~40dp visual inside a 48dp touch
-        // target); the centre cluster and the bottom-right circles
-        // wear the full disc. Every background then goes through
-        // applyGlass, so the Glass intensity setting scales the
-        // fill/stroke alphas of the whole set at once.
-        int smallBg = light ? R.drawable.glass_circle_sm_light
-                : R.drawable.glass_circle_sm;
-        int fullBg = light ? R.drawable.player_btn_glass_light
-                : R.drawable.circle_bg;
-        int[] smallIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
-                R.id.btn_pip, R.id.btn_more, R.id.btn_lock};
-        int[] fullIds = {R.id.btn_aspect, R.id.btn_rotate,
-                R.id.btn_background, R.id.btn_repeat, R.id.btn_prev,
-                R.id.btn_rew, R.id.btn_ff, R.id.btn_next,
-                R.id.btn_unlock};
-        for (int id : smallIds) {
-            View b = findViewById(id);
-            if (b != null) {
-                b.setBackgroundResource(smallBg);
-                applyGlass(b, light);
-            }
-        }
-        for (int id : fullIds) {
-            View b = findViewById(id);
-            if (b != null) {
-                b.setBackgroundResource(fullBg);
-                applyGlass(b, light);
-            }
-        }
-        int pillBg = light ? R.drawable.player_title_pill_light
-                : R.drawable.player_title_pill;
-        titlePill.setBackgroundResource(pillBg);
-        applyGlass(titlePill, light);
-        speedBtn.setBackgroundResource(pillBg);
-        applyGlass(speedBtn, light);
-        styleCentrePlay(light);
+        // The unlock button (shown while controls are locked) keeps
+        // its glass disc — it is a lone floating affordance, not
+        // part of the flat control rows.
+        unlockBtn.setBackgroundResource(light
+                ? R.drawable.player_btn_glass_light : R.drawable.circle_bg);
+        applyGlass(unlockBtn, light);
 
         // Icon tint: accent when controls match the theme, dark ink
-        // on the light skin, plain white otherwise. (The repeat
-        // button tints itself in updateRepeatButton — its colour
-        // also encodes the repeat state.)
+        // on the light skin, plain white otherwise. (Repeat and
+        // shuffle tint themselves — their colour encodes state.)
         int tint;
         if (AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)) {
             tint = accentColorValue();
@@ -3836,11 +3823,11 @@ public class PlayerActivity extends Activity {
             tint = 0xFFFFFFFF;
         }
         ColorStateList tintList = ColorStateList.valueOf(tint);
-        int[] tintIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
-                R.id.btn_pip, R.id.btn_more, R.id.btn_lock,
-                R.id.btn_aspect, R.id.btn_rotate, R.id.btn_background,
-                R.id.btn_prev, R.id.btn_rew, R.id.btn_ff,
-                R.id.btn_next, R.id.btn_play_center, R.id.btn_unlock};
+        int[] tintIds = {R.id.btn_back, R.id.btn_queue, R.id.btn_audio,
+                R.id.btn_subs, R.id.btn_more, R.id.btn_lock,
+                R.id.btn_aspect, R.id.btn_zoom, R.id.btn_rotate,
+                R.id.btn_background, R.id.btn_prev, R.id.btn_next,
+                R.id.btn_play_center, R.id.btn_unlock};
         for (int id : tintIds) {
             View b = findViewById(id);
             if (b instanceof ImageButton) {
@@ -3851,18 +3838,13 @@ public class PlayerActivity extends Activity {
 
         int ink = light ? 0xFF14282C : 0xFFFFFFFF;
         playerTitle.setTextColor(ink);
-        titleCamIcon.setImageTintList(ColorStateList.valueOf(ink));
-        titleChevron.setImageTintList(ColorStateList.valueOf(ink));
         timeCurrent.setTextColor(ink);
-        timeTotal.setTextColor(ink);
-        int speedInk = AppSettings.playerBool(this,
-                AppSettings.PS_MATCH_THEME) ? tint : ink;
-        speedBtn.setTextColor(speedInk);
-        Drawable chev = speedBtn.getCompoundDrawables()[2];
-        if (chev != null) {
-            chev.mutate().setTintList(ColorStateList.valueOf(speedInk));
-        }
+        timeTotal.setTextColor(light ? 0xB314282C : 0xB3FFFFFF);
+        speedBtn.setTextColor(AppSettings.playerBool(this,
+                AppSettings.PS_MATCH_THEME) ? tint : ink);
+        if (decoderBtn != null) decoderBtn.setTextColor(ink);
         updateRepeatButton();
+        updateShuffleButton();
         int indBg = light ? R.drawable.seek_indicator_bg_light
                 : R.drawable.seek_indicator_bg;
         seekIndicator.setBackgroundResource(indBg);
@@ -3923,49 +3905,6 @@ public class PlayerActivity extends Activity {
         return null;
     }
 
-    /**
-     * Centre play button (3.0): the fill layer follows the glass
-     * recipe, the ring layer and the halo behind the button follow
-     * the accent colour. The pulse itself lives in startGlow().
-     */
-    private void styleCentrePlay(boolean light) {
-        if (playCenterBtn == null) return;
-        playCenterBtn.setBackgroundResource(R.drawable.centre_play_bg);
-        Drawable d = playCenterBtn.getBackground();
-        if (d != null) {
-            d = d.mutate();
-            if (d instanceof LayerDrawable) {
-                LayerDrawable ld = (LayerDrawable) d;
-                Drawable fill = ld.findDrawableByLayerId(R.id.centre_fill);
-                if (fill instanceof GradientDrawable) {
-                    ((GradientDrawable) fill).setColor(glassFillColor(
-                            light, AppSettings.glassIntensity(this)));
-                }
-                Drawable ring = ld.findDrawableByLayerId(R.id.centre_ring);
-                if (ring instanceof GradientDrawable) {
-                    ((GradientDrawable) ring).setStroke(
-                            dp(2), accentColorValue());
-                }
-            }
-            playCenterBtn.setBackground(d);
-        }
-        if (centreGlow != null) {
-            Drawable gd = centreGlow.getBackground();
-            if (gd != null) {
-                gd = gd.mutate();
-                if (gd instanceof GradientDrawable) {
-                    int acc = accentColorValue();
-                    ((GradientDrawable) gd).setColors(new int[]{
-                            Color.argb(0x59, Color.red(acc),
-                                    Color.green(acc), Color.blue(acc)),
-                            Color.argb(0x00, Color.red(acc),
-                                    Color.green(acc), Color.blue(acc))});
-                }
-                centreGlow.setBackground(gd);
-            }
-        }
-    }
-
     /** Seek thumb (3.0): the halo and core follow the accent. */
     private void styleSeekThumb() {
         if (seekBar == null) return;
@@ -4018,6 +3957,261 @@ public class PlayerActivity extends Activity {
         repeatBtn.setImageTintList(ColorStateList.valueOf(tint));
         repeatBtn.setContentDescription(
                 "Repeat: " + REPEAT_NAMES[repeatMode]);
+    }
+
+    // ------------------------------------------------------------------
+    // Flat-layout controls (3.4): decoder badge + engine menu,
+    // queue, zoom presets, shuffle
+    // ------------------------------------------------------------------
+
+    /**
+     * The badge shows the decode path actually in use: the
+     * framework engine is always hardware; VLC is hardware unless
+     * the running LibVLC instance was built for software decoding
+     * (VlcEngine remembers the mode it was created with, so the
+     * badge never claims a mode the engine is not in).
+     */
+    private void updateDecoderBadge() {
+        if (decoderBtn == null) return;
+        boolean sw = vlcMode && vlc != null
+                && vlc.hwDecodeMode() == AppSettings.HW_OFF;
+        decoderBtn.setText(sw ? "SW" : "HW");
+        decoderBtn.setContentDescription(sw
+                ? "Software decoding (VLC engine). Tap to change engine"
+                : "Hardware decoding. Tap to change engine");
+    }
+
+    /** The badge's menu: the three real decode paths, switched live. */
+    private void showDecoderMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(0, 1, 0, "Framework engine");
+        menu.getMenu().add(0, 2, 0, "VLC \u2014 hardware decoding");
+        menu.getMenu().add(0, 3, 0, "VLC \u2014 software decoding");
+        menu.setOnMenuItemClickListener(item -> {
+            int pos = engPosition();
+            switch (item.getItemId()) {
+                case 1:
+                    if (vlcMode) {
+                        switchToFrameworkEngine(pos);
+                    } else {
+                        Toast.makeText(this,
+                                "Already using the framework engine",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    break;
+                case 2:
+                    AppSettings.setHwDecode(this, AppSettings.HW_ON);
+                    switchToVlcDecoding(pos);
+                    break;
+                case 3:
+                    AppSettings.setHwDecode(this, AppSettings.HW_OFF);
+                    switchToVlcDecoding(pos);
+                    break;
+                default:
+                    break;
+            }
+            scheduleHide();
+            return true;
+        });
+        menu.show();
+        scheduleHide();
+    }
+
+    /**
+     * (Re)starts the current item in VLC with the Hardware decoding
+     * setting as just chosen. The decode mode is a LibVLC-instance
+     * property, so a running VLC engine is rebuilt; from the
+     * framework engine this is the normal engine switch.
+     */
+    private void switchToVlcDecoding(int pos) {
+        if (vlcMode) {
+            vlcRecreatePending = true;
+            teardownVlc(); // releases the instance because of the flag
+            startVlcPlayback(qIndex, pos);
+        } else {
+            switchToVlcEngine(pos);
+        }
+        updateDecoderBadge();
+    }
+
+    /**
+     * Hands the current item back to the framework engine at the
+     * same position. The preflight check is deliberately skipped —
+     * the user explicitly chose this engine; if the file truly
+     * cannot play there, the error listener switches back to VLC
+     * exactly as it does for a first framework attempt.
+     */
+    private void switchToFrameworkEngine(int pos) {
+        teardownVlc();
+        startPosOverride = pos;
+        prepared = false;
+        videoView.setVideoURI(Uri.parse(qUris.get(qIndex)));
+        updateDecoderBadge();
+        scheduleHide();
+    }
+
+    /** Queue button: the play queue, current item marked; tap jumps. */
+    private void showQueueDialog() {
+        if (qTitles.isEmpty()) return;
+        String[] labels = new String[qTitles.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = (i == qIndex ? "\u25B6 " : "") + qTitles.get(i);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Play queue")
+                .setItems(labels, (dialog, which) -> {
+                    if (which != qIndex) goTo(which);
+                })
+                .setNegativeButton("Close", null)
+                .show();
+        scheduleHide();
+    }
+
+    private static final float[] ZOOM_PRESETS = {1f, 1.25f, 1.5f, 2f};
+
+    /** Zoom button: cycles the preset zoom levels, centred. */
+    private void cycleZoom() {
+        float next = ZOOM_PRESETS[0];
+        for (float p : ZOOM_PRESETS) {
+            if (p > zoomScale + 0.01f) {
+                next = p;
+                break;
+            }
+        }
+        if (next <= 1f) {
+            resetZoom();
+        } else {
+            zoomScale = next;
+            panX = 0f;
+            panY = 0f;
+            applyAspect();
+        }
+        Toast.makeText(this, "Zoom " + Math.round(next * 100) + "%",
+                Toast.LENGTH_SHORT).show();
+        scheduleHide();
+    }
+
+    /** Shuffle button: the same queue shuffle as the menu item. */
+    private void toggleShuffle() {
+        shuffle = !shuffle;
+        updateShuffleButton();
+        Toast.makeText(this, shuffle ? "Shuffle on" : "Shuffle off",
+                Toast.LENGTH_SHORT).show();
+        scheduleHide();
+    }
+
+    /** Shuffle state in the button's tint, mirroring Repeat. */
+    private void updateShuffleButton() {
+        if (shuffleBtn == null) return;
+        boolean light = playerLightControls();
+        int tint;
+        if (shuffle) {
+            tint = AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)
+                    ? accentColorValue()
+                    : light ? 0xFF14282C : 0xFFFFFFFF;
+        } else {
+            tint = light ? 0x8A14282C : 0x8AFFFFFF;
+        }
+        shuffleBtn.setImageTintList(ColorStateList.valueOf(tint));
+        shuffleBtn.setContentDescription(
+                shuffle ? "Shuffle on" : "Shuffle off");
+    }
+
+    // ------------------------------------------------------------------
+    // Preferred track languages (3.4)
+    // ------------------------------------------------------------------
+
+    /**
+     * Framework pass, run once per item from onPrepared: when a
+     * preferred language is set and no per-video memory chose a
+     * track, the first track whose language matches is selected.
+     * Track languages here are ISO codes from the file itself.
+     */
+    private void applyPreferredLanguagesFramework(MediaPlayer mp) {
+        String wantAudio = AppSettings.prefAudioLang(this);
+        if (wantAudio != null && !wantAudio.isEmpty()
+                && pendingAudioTrack < 0) {
+            try {
+                MediaPlayer.TrackInfo[] infos = mp.getTrackInfo();
+                if (infos != null) {
+                    for (int i = 0; i < infos.length; i++) {
+                        if (infos[i].getTrackType()
+                                == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO
+                                && AppSettings.langMatches(
+                                        infos[i].getLanguage(), wantAudio)) {
+                            mp.selectTrack(i);
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        String wantSub = AppSettings.prefSubLang(this);
+        if (wantSub != null && !wantSub.isEmpty()
+                && pendingSubUri == null && pendingSubTrack == -2
+                && sidecarSource() == null) {
+            // No remembered track, no external file and no sidecar:
+            // the embedded timed-text tracks are the only candidates.
+            try {
+                MediaPlayer.TrackInfo[] infos = mp.getTrackInfo();
+                if (infos != null) {
+                    for (int i = 0; i < infos.length; i++) {
+                        if (infos[i].getTrackType()
+                                == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT
+                                && AppSettings.langMatches(
+                                        infos[i].getLanguage(), wantSub)) {
+                            mp.selectTrack(i);
+                            embeddedSubActive = true;
+                            break;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    /**
+     * VLC pass, run from the engine's onPlaying: same rule as the
+     * framework pass. VLC exposes only track display names (which
+     * usually carry the language, e.g. "Hindi"), so matching is by
+     * name/code through AppSettings.langMatches.
+     */
+    private void applyPreferredLanguagesVlc() {
+        if (vlc == null || vlcLangApplied) return;
+        vlcLangApplied = true;
+        String wantAudio = AppSettings.prefAudioLang(this);
+        if (wantAudio != null && !wantAudio.isEmpty()) {
+            org.videolan.libvlc.MediaPlayer.TrackDescription[] tracks =
+                    vlc.getAudioTracks();
+            if (tracks != null) {
+                for (org.videolan.libvlc.MediaPlayer.TrackDescription t
+                        : tracks) {
+                    if (t.id >= 0 && AppSettings.langMatches(
+                            t.name, wantAudio)) {
+                        vlc.setAudioTrack(t.id);
+                        break;
+                    }
+                }
+            }
+        }
+        String wantSub = AppSettings.prefSubLang(this);
+        if (wantSub != null && !wantSub.isEmpty()
+                && vlcExtSubPath == null) {
+            org.videolan.libvlc.MediaPlayer.TrackDescription[] spu =
+                    vlc.getSpuTracks();
+            if (spu != null) {
+                for (org.videolan.libvlc.MediaPlayer.TrackDescription t
+                        : spu) {
+                    if (t.id >= 0 && AppSettings.langMatches(
+                            t.name, wantSub)) {
+                        vlc.setSpuTrack(t.id);
+                        break;
+                    }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -5209,6 +5403,20 @@ public class PlayerActivity extends Activity {
         scheduleHide();
     }
 
+    /**
+     * Sets the speed from a picker (3.4: the speed button opens
+     * showSpeedDialog): applies it live and remembers it for this
+     * video, like the speed gesture does on release.
+     */
+    private void changeSpeed(float s) {
+        currentSpeed = s;
+        applySpeed();
+        if (currentPath != null) {
+            db.setSpeed(currentPath, currentSpeed);
+        }
+        scheduleHide();
+    }
+
     private void showSpeedDialog() {
         String[] labels = new String[SPEEDS.length];
         for (int i = 0; i < SPEEDS.length; i++) {
@@ -5670,6 +5878,9 @@ public class PlayerActivity extends Activity {
             };
 
     private void requestAudioFocus() {
+        // Require audio focus (3.4): off means VYRON never asks, so
+        // it also never pauses for other apps' audio.
+        if (!AppSettings.requireAudioFocus(this)) return;
         if (audioManager == null || focusHeld) return;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -5739,7 +5950,7 @@ public class PlayerActivity extends Activity {
     private void initVolumePct() {
         int stored = AppSettings.volumePct(this);
         volumePct = stored >= 0 ? stored : currentVolumePct();
-        applyVolumePct(volumePct, false);
+        applyVolumePct(volumePct, false, false);
     }
 
     /**
@@ -5748,8 +5959,12 @@ public class PlayerActivity extends Activity {
      * re-applied by their own start paths (onPrepared for the
      * framework enhancer, enterVlcMode for VLC) when not yet live.
      */
-    private void applyVolumePct(int pct, boolean persist) {
+    private void applyVolumePct(int pct, boolean persist, boolean fromGesture) {
         pct = Math.max(0, Math.min(AppSettings.VOLUME_MAX_PCT, pct));
+        // Volume boost off (3.4): the whole model caps at 100%.
+        if (!AppSettings.volumeBoost(this)) {
+            pct = Math.min(pct, 100);
+        }
         volumePct = pct;
         if (persist) AppSettings.setVolumePct(this, pct);
         if (audioManager != null && maxVolume > 0) {
@@ -5757,8 +5972,13 @@ public class PlayerActivity extends Activity {
                     maxVolume * Math.min(pct, 100) / 100f);
             if (audioManager.getStreamVolume(
                     AudioManager.STREAM_MUSIC) != stream) {
+                // System volume panel (3.4): only gesture-driven
+                // changes may pop Android's own volume UI.
+                int flags = fromGesture
+                        && AppSettings.systemVolumePanel(this)
+                        ? AudioManager.FLAG_SHOW_UI : 0;
                 audioManager.setStreamVolume(
-                        AudioManager.STREAM_MUSIC, stream, 0);
+                        AudioManager.STREAM_MUSIC, stream, flags);
             }
         }
         applyFrameworkBoost();
@@ -6285,26 +6505,12 @@ public class PlayerActivity extends Activity {
         scheduleHide();
     }
 
-    private void cycleSpeed() {
-        int next = (speedIndexOf(currentSpeed) + 1) % SPEEDS.length;
-        changeSpeed(SPEEDS[next]);
-        scheduleHide();
-    }
-
-    /** Sets the user's chosen speed and remembers it for this video (2.4). */
-    private void changeSpeed(float speed) {
-        currentSpeed = speed;
-        applySpeed();
-        if (currentPath != null) {
-            db.setSpeed(currentPath, speed);
-        }
-    }
-
     private void applySpeed() {
         // While long-press boosting, the effective speed is 2x; the button
         // keeps showing the user's chosen base speed.
         float s = boosting ? 2.0f : currentSpeed;
-        speedBtn.setText(trimSpeed(currentSpeed) + "×");
+        // Plain-text speed (3.4), like the reference layout: "1.0".
+        speedBtn.setText(trimSpeed(currentSpeed));
         if (vlcMode) {
             if (vlc != null) vlc.setRate(s);
             return;
@@ -6369,9 +6575,14 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /** Controls auto-hide delay: the Controller timeout setting. */
+    private long controllerTimeoutMs() {
+        return AppSettings.controllerTimeoutSec(this) * 1000L;
+    }
+
     private void scheduleHide() {
         handler.removeCallbacks(hideRunnable);
-        handler.postDelayed(hideRunnable, HIDE_DELAY_MS);
+        handler.postDelayed(hideRunnable, controllerTimeoutMs());
     }
 
     private void hideSystemUi() {
@@ -6426,6 +6637,10 @@ public class PlayerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            unregisterReceiver(noisyReceiver);
+        } catch (Exception ignored) {
+        }
         savePosition();
         stopGlow();
         if (overlay != null) overlay.animate().cancel();

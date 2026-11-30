@@ -858,400 +858,73 @@
         </LinearLayout>
 
         <!-- ============ SETTINGS ============ -->
+        <!-- 3.4: an index of categories; each opens a full page
+             (header + rows) built by SettingsPages. The old single
+             scrolling list of cards is gone. -->
         <ScrollView
             android:id="@+id/tab_settings"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:fillViewport="true"
             android:visibility="gone">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingBottom="20dp">
+                android:paddingBottom="16dp">
 
-                <!-- APPEARANCE -->
-                <TextView
-                    style="@style/SettingsHeader"
-                    android:layout_marginTop="10dp"
-                    android:text="APPEARANCE" />
+                <!-- Category index -->
+                <LinearLayout
+                    android:id="@+id/settings_index"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
 
-                <LinearLayout style="@style/SettingsCard">
-
-                    <LinearLayout
-                        android:id="@+id/row_theme"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_theme" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Theme" />
-
-                            <TextView
-                                android:id="@+id/val_theme"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
+                <!-- One category page -->
+                <LinearLayout
+                    android:id="@+id/settings_page"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
 
                     <LinearLayout
-                        android:id="@+id/row_season"
-                        style="@style/SettingsRow">
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="16dp"
+                        android:paddingBottom="2dp">
 
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_season" />
+                        <ImageButton
+                            android:id="@+id/settings_back"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:background="?android:attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="Back"
+                            android:padding="11dp"
+                            android:src="@drawable/ic_back"
+                            android:tint="?attr/vyronTextPrimary" />
 
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Season effects" />
-
-                            <TextView
-                                android:id="@+id/val_season"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
+                        <TextView
+                            android:id="@+id/settings_page_title"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:layout_weight="1"
+                            android:textColor="?attr/vyronTextPrimary"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
 
                     <LinearLayout
-                        android:id="@+id/row_accent"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_accent" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Accent color" />
-
-                            <TextView
-                                android:id="@+id/val_accent"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_tabs"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_tabs" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Visible tabs" />
-
-                            <TextView
-                                android:id="@+id/val_tabs"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- PLAYBACK -->
-                <TextView
-                    style="@style/SettingsHeader"
-                    android:text="PLAYBACK" />
-
-                <LinearLayout style="@style/SettingsCard">
-
-                    <LinearLayout
-                        android:id="@+id/row_speed"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_speed" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Default playback speed" />
-
-                            <TextView
-                                android:id="@+id/val_speed"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_seek"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_seek" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Seek duration" />
-
-                            <TextView
-                                android:id="@+id/val_seek"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_autoplay"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_autoplay" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Auto-play next" />
-
-                            <TextView
-                                android:id="@+id/val_autoplay"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_resume"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_resume" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Resume mode" />
-
-                            <TextView
-                                android:id="@+id/val_resume"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_bgplay"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_bgplay" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Background play" />
-
-                            <TextView
-                                android:id="@+id/val_bgplay"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- SHARING & PRIVACY -->
-                <TextView
-                    style="@style/SettingsHeader"
-                    android:text="SHARING &amp; PRIVACY" />
-
-                <LinearLayout style="@style/SettingsCard">
-
-                    <LinearLayout
-                        android:id="@+id/row_share"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_share" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Share over Wi-Fi" />
-
-                            <TextView
-                                style="@style/SettingsValue"
-                                android:text="Watch this phone's videos from another device on the same Wi-Fi" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_applock"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_lock" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="App lock" />
-
-                            <TextView
-                                android:id="@+id/val_applock"
-                                style="@style/SettingsValue" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- DATA & BACKUP -->
-                <TextView
-                    style="@style/SettingsHeader"
-                    android:text="DATA &amp; BACKUP" />
-
-                <LinearLayout style="@style/SettingsCard">
-
-                    <LinearLayout
-                        android:id="@+id/row_clear"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_clear" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Clear playback history" />
-
-                            <TextView
-                                style="@style/SettingsValue"
-                                android:text="Removes saved positions and play counts (favorites are kept)" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_export"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_export" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Export settings &amp; playlists" />
-
-                            <TextView
-                                style="@style/SettingsValue"
-                                android:text="Save settings, playlists and servers to a JSON file. Server passwords are NOT included." />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_import"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_import" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Import from backup" />
-
-                            <TextView
-                                style="@style/SettingsValue"
-                                android:text="Restore settings, playlists and servers from a backup file" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </LinearLayout>
-
-                <!-- ABOUT -->
-                <TextView
-                    style="@style/SettingsHeader"
-                    android:text="ABOUT" />
-
-                <LinearLayout style="@style/SettingsCard">
-
-                    <LinearLayout
-                        android:id="@+id/row_about"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_about" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="About" />
-
-                            <TextView
-                                android:id="@+id/val_about"
-                                style="@style/SettingsValue"
-                                android:text="VYRON 2.6" />
-                        </LinearLayout>
-                    </LinearLayout>
-
-                    <View style="@style/SettingsDivider" />
-
-                    <LinearLayout
-                        android:id="@+id/row_update"
-                        style="@style/SettingsRow">
-
-                        <ImageView
-                            style="@style/SettingsIcon"
-                            android:src="@drawable/ic_s_update" />
-
-                        <LinearLayout style="@style/SettingsTexts">
-
-                            <TextView
-                                style="@style/SettingsTitle"
-                                android:text="Check for updates" />
-
-                            <TextView
-                                style="@style/SettingsValue"
-                                android:text="See whether a newer version of VYRON is available" />
-                        </LinearLayout>
-                    </LinearLayout>
+                        android:id="@+id/settings_page_body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
