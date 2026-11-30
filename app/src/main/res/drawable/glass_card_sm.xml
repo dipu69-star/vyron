@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glass card for list rows (2.6): same language, 18dp corners. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="?attr/vyronGlassTop" android:endColor="?attr/vyronGlassBottom" />
+    <stroke android:width="1dp" android:color="?attr/vyronGlassStroke" />
+    <corners android:radius="18dp" />
+</shape>

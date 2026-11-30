@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Player bottom control bar glass (2.6): dark gradient rising
+     from the bottom edge, hairline highlight along the top edge. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="90" android:startColor="#D90A1418" android:endColor="#590A1418" />
+        </shape>
+    </item>
+    <item android:height="1dp" android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="#30FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
