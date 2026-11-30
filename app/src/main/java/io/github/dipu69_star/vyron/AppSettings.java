@@ -729,6 +729,33 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
+    // Volume percent (3.3): the player's volume on a 0–200 scale —
+    // 0–100% is the system media stream, 100–200% is an engine-side
+    // boost (LoudnessEnhancer / LibVLC volume + EQ preamp). Before
+    // 3.3 volume was never persisted (playback simply started at the
+    // system stream volume), so there is no old scale to migrate:
+    // any stored value is already on the 0–200 scale and is only
+    // clamped on read. -1 means "never set" — the player then
+    // derives the percent from the current stream volume.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_VOLUME_PCT = "volume_pct"; // int %
+
+    public static final int VOLUME_MAX_PCT = 200;
+
+    /** Stored volume percent (0–200), or -1 when never set. */
+    public static int volumePct(Context c) {
+        int v = prefs(c).getInt(KEY_VOLUME_PCT, -1);
+        if (v < 0) return -1;
+        return Math.min(VOLUME_MAX_PCT, v);
+    }
+
+    public static void setVolumePct(Context c, int pct) {
+        int v = Math.max(0, Math.min(VOLUME_MAX_PCT, pct));
+        prefs(c).edit().putInt(KEY_VOLUME_PCT, v).apply();
+    }
+
+    // ------------------------------------------------------------------
     // Video filters (3.2, VLC mode only): the LibVLC "adjust" video
     // filter's brightness / contrast / saturation, stored as integer
     // percents of the filter's neutral value (100% = untouched,

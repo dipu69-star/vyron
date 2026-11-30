@@ -17,6 +17,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -342,6 +344,11 @@ public class PlayerActivity extends Activity {
     private float downX = 0f;
     private float downY = 0f;
     private int startVolume = 0;
+    // Volume on the 0–200 scale (3.3): volumePct is the player's
+    // current effective percent (-1 until initVolumePct runs);
+    // startVolumePct is its value when a volume swipe begins.
+    private int volumePct = -1;
+    private int startVolumePct = 100;
     private float startBrightness = 0.5f;
     private int startPosition = 0;
     private float startSpeed = 1.0f;
@@ -535,6 +542,7 @@ public class PlayerActivity extends Activity {
         if (audioManager != null) {
             maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         }
+        initVolumePct();
         touchSlop = 12f * getResources().getDisplayMetrics().density;
 
         videoContainer = findViewById(R.id.video_container);
@@ -748,8 +756,10 @@ public class PlayerActivity extends Activity {
                 videoView.seekTo((int) saved);
             }
             applySpeed();
+            requestAudioFocus();
             videoView.start();
             setupFxEqualizer(mp);
+            setupLoudnessEnhancer(mp);
             updateMusicUi();
             updatePlayPauseIcon();
             updateScreenOnFlag();
@@ -1051,7 +1061,9 @@ public class PlayerActivity extends Activity {
         // The framework EQ was bound to the old MediaPlayer session;
         // VLC uses its own equalizer with the same stored settings.
         releaseFxEqualizer();
+        releaseLoudnessEnhancer();
         applyEqToVlc();
+        vlc.setVolumePercent(currentVolumePct());
         applySpeed();
         updateMusicUi();
         updatePlayPauseIcon();
@@ -1144,6 +1156,7 @@ public class PlayerActivity extends Activity {
         public void onPlaying() {
             if (!vlcMode) return;
             prepared = true;
+            requestAudioFocus();
             applySpeed();
             updatePlayPauseIcon();
             updateScreenOnFlag();
@@ -1488,6 +1501,20 @@ public class PlayerActivity extends Activity {
                 if (audioManager != null) {
                     startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
                 }
+                // Volume boost coherence (3.3): if the hardware keys
+                // lowered the stream while a >100% boost was active,
+                // the boost is over — re-derive the percent from the
+                // stream so this swipe starts from what the user
+                // actually hears, not from the stale boosted value.
+                if (volumePct > 100 && audioManager != null
+                        && maxVolume > 0
+                        && audioManager.getStreamVolume(
+                                AudioManager.STREAM_MUSIC) < maxVolume) {
+                    applyVolumePct(Math.round(audioManager.getStreamVolume(
+                            AudioManager.STREAM_MUSIC) * 100f / maxVolume),
+                            true);
+                }
+                startVolumePct = currentVolumePct();
                 startBrightness = currentBrightness();
                 startPosition = prepared ? engPosition() : 0;
                 startSpeed = currentSpeed;
@@ -1575,12 +1602,16 @@ public class PlayerActivity extends Activity {
                     setBrightness(next);
                     showPill(true, next);
                 } else if (gestureMode == GESTURE_VOLUME) {
-                    if (audioManager != null && maxVolume > 0) {
-                        int next = Math.round(startVolume + (-dy / height) * maxVolume);
-                        next = Math.max(0, Math.min(maxVolume, next));
-                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0);
-                        showPill(false, (float) next / maxVolume);
+                    // 0–200% (3.3): a full-height swipe sweeps the
+                    // whole scale; applyVolumePct maps it onto the
+                    // stream (0–100%) plus the engine boost (>100%).
+                    int next = Math.round(
+                            startVolumePct + (-dy / height) * 200f);
+                    next = Math.max(0, Math.min(200, next));
+                    if (next != volumePct) {
+                        applyVolumePct(next, true);
                     }
+                    showVolumePill(next);
                 } else if (gestureMode == GESTURE_SPEED && prepared) {
                     // Middle-third vertical swipe (3.1): a full-height
                     // swipe sweeps 1.5x of rate, clamped to 0.5–2.0x in
@@ -1956,6 +1987,25 @@ public class PlayerActivity extends Activity {
         gesturePill.setVisibility(View.VISIBLE);
         int barHeight = gestureBar.getHeight();
         if (barHeight <= 0) {
+            gestureBar.post(() -> updatePillLevel(fraction));
+        } else {
+            updatePillLevel(fraction);
+        }
+    }
+
+    /** Volume pill on the 0–200 scale (3.3): text is the percent. */
+    private void showVolumePill(int pct) {
+        handler.removeCallbacks(hideIndicatorsRunnable);
+        gestureIcon.setImageResource(R.drawable.ic_volume);
+        gesturePercent.setText(pct + "%");
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) gesturePill.getLayoutParams();
+        lp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+        gesturePill.setLayoutParams(lp);
+        popIn(gesturePill);
+        gesturePill.setVisibility(View.VISIBLE);
+        float fraction = pct / 200f;
+        if (gestureBar.getHeight() <= 0) {
             gestureBar.post(() -> updatePillLevel(fraction));
         } else {
             updatePillLevel(fraction);
@@ -2946,8 +2996,21 @@ public class PlayerActivity extends Activity {
             }
         }
         if (pendingAudioTrack >= 0) {
+            // Hardened (3.3): the remembered value is an index into
+            // getTrackInfo(), and indices are only meaningful for the
+            // file/session they were saved from — a remuxed file or a
+            // restored backup can shift them. Apply the memory only
+            // when the index still names an AUDIO track in THIS
+            // session's list; anything else keeps the player's own
+            // default audio track instead of selecting blind.
             try {
-                mp.selectTrack(pendingAudioTrack);
+                MediaPlayer.TrackInfo[] infos = mp.getTrackInfo();
+                if (infos != null && pendingAudioTrack < infos.length
+                        && infos[pendingAudioTrack].getTrackType()
+                                == MediaPlayer.TrackInfo
+                                        .MEDIA_TRACK_TYPE_AUDIO) {
+                    mp.selectTrack(pendingAudioTrack);
+                }
             } catch (Exception ignored) {
             }
         }
@@ -4973,6 +5036,9 @@ public class PlayerActivity extends Activity {
         savePosition();
         PlaybackService.start(this, qPaths, qUris, qTitles, qIds,
                 qIndex, pos, currentSpeed);
+        // The service requests its own focus for the same audio;
+        // holding ours as well would fight it (3.3).
+        abandonAudioFocus();
         bgHandedOff = true;
         return true;
     }
@@ -5080,6 +5146,7 @@ public class PlayerActivity extends Activity {
             handler.post(() -> {
                 if (videoView != null && prepared) {
                     if (seekPos > 0) videoView.seekTo(seekPos);
+                    requestAudioFocus();
                     videoView.start();
                     updatePlayPauseIcon();
                 }
@@ -5214,6 +5281,7 @@ public class PlayerActivity extends Activity {
     private boolean currentIsAudio = false;
     private ObjectAnimator vinylAnimator;
     private android.media.audiofx.Equalizer fxEqualizer;
+    private android.media.audiofx.LoudnessEnhancer fxLoudness;
 
     private static class LyricLine {
         final long timeMs; // -1 = untimed (static text)
@@ -5552,6 +5620,186 @@ public class PlayerActivity extends Activity {
         cur.setTextSize(17);
         cur.setTypeface(null, Typeface.BOLD);
         lyricsScroll.smoothScrollTo(0, Math.max(0, cur.getTop() - 240));
+    }
+
+    // ---------------------------------------------------------------
+    // Audio focus (3.3): until now the player never requested audio
+    // focus at all — the background service did, the player did not.
+    // A player that holds no focus has no say when the system routes
+    // audio around other apps, and nothing coordinates it with the
+    // rest of the device. The player now requests AUDIOFOCUS_GAIN
+    // (media/movie attributes, the same shape as the service) when
+    // playback starts, pauses on loss, auto-resumes after a
+    // transient loss it interrupted, and abandons focus on destroy
+    // and on the background-service handoff (the service requests
+    // its own). CAN_DUCK is ignored, like in the service: ducking
+    // is the transient holder's job, not ours.
+    // ---------------------------------------------------------------
+
+    private AudioFocusRequest focusRequest;
+    private boolean focusHeld;
+    private boolean focusPaused;
+
+    private final AudioManager.OnAudioFocusChangeListener focusListener =
+            focusChange -> {
+                if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                    focusPaused = false;
+                    if (engPlaying()) {
+                        engPause();
+                        updatePlayPauseIcon();
+                        updateScreenOnFlag();
+                    }
+                } else if (focusChange
+                        == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                    if (engPlaying()) {
+                        focusPaused = true;
+                        engPause();
+                        updatePlayPauseIcon();
+                        updateScreenOnFlag();
+                    }
+                } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                    if (focusPaused) {
+                        focusPaused = false;
+                        if (prepared && !engPlaying()) {
+                            engStart();
+                            updatePlayPauseIcon();
+                            updateScreenOnFlag();
+                        }
+                    }
+                }
+            };
+
+    private void requestAudioFocus() {
+        if (audioManager == null || focusHeld) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (focusRequest == null) {
+                    focusRequest = new AudioFocusRequest.Builder(
+                            AudioManager.AUDIOFOCUS_GAIN)
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(
+                                            AudioAttributes.CONTENT_TYPE_MOVIE)
+                                    .build())
+                            .setOnAudioFocusChangeListener(focusListener)
+                            .build();
+                }
+                focusHeld = audioManager.requestAudioFocus(focusRequest)
+                        == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            } else {
+                focusHeld = audioManager.requestAudioFocus(focusListener,
+                        AudioManager.STREAM_MUSIC,
+                        AudioManager.AUDIOFOCUS_GAIN)
+                        == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void abandonAudioFocus() {
+        if (audioManager == null || !focusHeld) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && focusRequest != null) {
+                audioManager.abandonAudioFocusRequest(focusRequest);
+            } else {
+                audioManager.abandonAudioFocus(focusListener);
+            }
+        } catch (Exception ignored) {
+        }
+        focusHeld = false;
+        focusPaused = false;
+    }
+
+    // ---------------------------------------------------------------
+    // Volume 0–200% (3.3): one percent for both engines. The system
+    // media stream carries 0–100%; above 100% the stream stays at
+    // max and the active engine adds gain — the framework through a
+    // LoudnessEnhancer on the player's audio session ((pct-100)%
+    // of +600 mB, so 200% ≈ +6 dB ≈ ×2 amplitude), VLC through
+    // setVolume up to 125 plus its equalizer preamp for the rest
+    // (see VlcEngine.setVolumePercent). The percent persists per-app
+    // (AppSettings.volumePct); before 3.3 volume was never persisted,
+    // so a first run derives it from the live stream volume.
+    // Hardware volume keys are not intercepted: they keep driving
+    // the system stream (the 0–100 part), as before.
+    // ---------------------------------------------------------------
+
+    /** The current effective volume percent (0–200). */
+    private int currentVolumePct() {
+        if (volumePct >= 0) return volumePct;
+        if (audioManager != null && maxVolume > 0) {
+            return Math.round(audioManager.getStreamVolume(
+                    AudioManager.STREAM_MUSIC) * 100f / maxVolume);
+        }
+        return 100;
+    }
+
+    /** Resolves the starting percent (stored wins) and applies it. */
+    private void initVolumePct() {
+        int stored = AppSettings.volumePct(this);
+        volumePct = stored >= 0 ? stored : currentVolumePct();
+        applyVolumePct(volumePct, false);
+    }
+
+    /**
+     * Applies a 0–200 volume percent to the stream and to whichever
+     * engine hooks are live right now; the engine-specific parts are
+     * re-applied by their own start paths (onPrepared for the
+     * framework enhancer, enterVlcMode for VLC) when not yet live.
+     */
+    private void applyVolumePct(int pct, boolean persist) {
+        pct = Math.max(0, Math.min(AppSettings.VOLUME_MAX_PCT, pct));
+        volumePct = pct;
+        if (persist) AppSettings.setVolumePct(this, pct);
+        if (audioManager != null && maxVolume > 0) {
+            int stream = Math.round(
+                    maxVolume * Math.min(pct, 100) / 100f);
+            if (audioManager.getStreamVolume(
+                    AudioManager.STREAM_MUSIC) != stream) {
+                audioManager.setStreamVolume(
+                        AudioManager.STREAM_MUSIC, stream, 0);
+            }
+        }
+        applyFrameworkBoost();
+        if (vlcMode && vlc != null) vlc.setVolumePercent(pct);
+    }
+
+    /** Creates the framework boost effect on the player's session. */
+    private void setupLoudnessEnhancer(MediaPlayer mp) {
+        releaseLoudnessEnhancer();
+        try {
+            fxLoudness = new android.media.audiofx.LoudnessEnhancer(
+                    mp.getAudioSessionId());
+            applyFrameworkBoost();
+        } catch (Exception e) {
+            fxLoudness = null;
+        }
+    }
+
+    private void releaseLoudnessEnhancer() {
+        if (fxLoudness != null) {
+            try {
+                fxLoudness.release();
+            } catch (Exception ignored) {
+            }
+            fxLoudness = null;
+        }
+    }
+
+    /** Pushes the >100% part of the percent into the enhancer. */
+    private void applyFrameworkBoost() {
+        if (fxLoudness == null) return;
+        try {
+            if (volumePct > 100) {
+                // (pct-100)/100 × 600 mB: 200% → +600 mB ≈ ×2.
+                fxLoudness.setTargetGain((volumePct - 100) * 6);
+                fxLoudness.setEnabled(true);
+            } else {
+                fxLoudness.setEnabled(false);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     // ---------------------------------------------------------------
@@ -6009,6 +6257,7 @@ public class PlayerActivity extends Activity {
                 db.setCompleted(currentPath, false);
                 engSeekPlain(0);
             }
+            requestAudioFocus();
             engStart();
             scheduleHide();
         }
@@ -6196,7 +6445,9 @@ public class PlayerActivity extends Activity {
             vlc = null;
         }
         releaseScrubRetriever();
+        abandonAudioFocus();
         releaseFxEqualizer();
+        releaseLoudnessEnhancer();
         if (vinylAnimator != null) {
             vinylAnimator.cancel();
             vinylAnimator = null;

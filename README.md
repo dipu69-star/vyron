@@ -5,10 +5,15 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.2 (versionCode 16) — adds working **Video
-  Filters** (brightness / contrast / saturation) in VLC mode,
-  through the VLC engine's built-in adjust filter. On top of
-  3.1, the universal-format release: a second playback engine
+- **Version:** 3.3 (versionCode 17) — an audio release: a
+  no-sound-on-open fix (the player now requests audio focus
+  properly, and remembered audio tracks are validated before
+  being re-applied) and **volume up to 200%** — the volume
+  swipe now runs 0–200%, with the part above 100% supplied by
+  an engine-side boost in both engines. On top of 3.2, which
+  added working **Video Filters** (brightness / contrast /
+  saturation) in VLC mode, through the VLC engine's built-in
+  adjust filter. On top of 3.1, the universal-format release: a second playback engine
   (LibVLC, the VLC core) is bundled in the app, so MKV, AVI,
   FLV, 10-bit and other files the phone's own decoder cannot
   play now play inside VYRON. Plus a Music tab with a
@@ -590,6 +595,42 @@ unchanged.
   filter, so the row simply does not appear there; nothing is
   faked.
 
+## What's in 3.3 (audio: no-sound fix + 200% volume)
+
+- **No sound on open — fixed.** A full audit of the audio path
+  found the player's real defect: it never requested **audio
+  focus** (the background service did; the player itself did
+  not), so nothing coordinated its audio with the rest of the
+  device. The player now requests audio focus when playback
+  starts, pauses on a permanent or transient loss, resumes
+  after a transient loss it interrupted, and releases focus
+  when it hands playback to the background service or closes.
+  The audit also hardened **remembered audio tracks**: a saved
+  track index is now re-applied only when it still names an
+  audio track in the current file's track list, so a stale
+  index (a remuxed file, a restored backup) can no longer be
+  selected blind. Everything else on the path checked out and
+  is unchanged: the VLC engine sets no muting options and
+  auto-selects its default audio track, the equalizer is flat
+  and off by default in both engines, the audio/subtitle
+  delays default to 0, playback starts at the system volume,
+  and the bundled engine decodes AC3 / EAC3 / DTS / AAC / MP3 /
+  Opus / FLAC / Vorbis (FFmpeg avcodec plus native modules).
+- **Volume to 200%.** The right-third volume swipe now sweeps
+  **0–200%** and the pill shows the percent (e.g. "150%").
+  0–100% is the system media stream, exactly as before. Above
+  100% the stream stays at max and the engine adds gain: the
+  framework engine uses a **LoudnessEnhancer** on the player's
+  audio session (up to +600 mB at 200% ≈ ×2 amplitude, created
+  only while boosted and released with the player), and the
+  VLC engine uses its own volume up to 125 plus its equalizer
+  **preamp** for the remainder (at 200%: ×1.25 × +4.08 dB ≈
+  ×2.0) — the preamp is independent of the EQ band gains, so a
+  custom equalizer curve is untouched. The chosen percent is
+  remembered per-app and restored on the next open. Hardware
+  volume keys are unchanged: they drive the system stream (the
+  0–100% part).
+
 ## Phase status (honest) — updated for 3.2
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -631,8 +672,8 @@ controls appear only in VLC mode.
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 3.2 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 / 3.1 — same package, same
+sources" for your browser/file manager when Android asks). 3.3 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 / 3.1 / 3.2 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5). Note the 3.1 APK is
 ~43 MB (the bundled VLC engine); earlier versions were ~0.3 MB.

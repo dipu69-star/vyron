@@ -314,19 +314,69 @@ final class VlcEngine {
         }
     }
 
+    // The equalizer state is kept here instead of being rebuilt
+    // blind on every call because the 200% volume boost (3.3) shares
+    // the same Equalizer object through its preamp: the bands belong
+    // to the EQ settings, the preamp belongs to the boost, and a
+    // change to one must never clobber the other. rebuildEqualizer()
+    // is the single place that composes the two.
+    private float[] eqAmpsDb;
+    private boolean eqOn;
+    private float boostPreampDb = 0f;
+
     /** Applies the given per-band gains (dB), or clears the EQ. */
     void applyEqualizer(float[] ampsDb, boolean enabled) {
+        eqAmpsDb = ampsDb != null ? ampsDb.clone() : null;
+        eqOn = enabled && ampsDb != null;
+        rebuildEqualizer();
+    }
+
+    /**
+     * Volume on the player's 0–200 scale (3.3). The 0–100 region is
+     * the system stream's job (the caller drives AudioManager, and
+     * this engine's own volume sits at its neutral 100 there). Above
+     * 100 the engine adds gain: setVolume covers 100–125 (its useful
+     * cap), and the equalizer preamp covers the rest, so the total
+     * amplitude factor tracks pct/100 — at 200%: setVolume 125
+     * (×1.25) × preamp +4.08 dB (×1.6) = ×2.0. The EQ dialog exposes
+     * no preamp control, so the boost owns the preamp outright; a
+     * user's band gains are applied on top, unchanged.
+     */
+    void setVolumePercent(int pct) {
+        if (released) return;
+        pct = Math.max(0, Math.min(200, pct));
+        try {
+            player.setVolume(pct > 100 ? Math.min(pct, 125) : 100);
+        } catch (Exception ignored) {
+        }
+        float pre = 0f;
+        if (pct > 125) {
+            pre = (float) (20.0 * Math.log10((pct / 100.0) / 1.25));
+        }
+        if (pre != boostPreampDb) {
+            boostPreampDb = pre;
+            rebuildEqualizer();
+        }
+    }
+
+    /** Composes EQ bands + boost preamp into the live Equalizer. */
+    private void rebuildEqualizer() {
         if (released) return;
         try {
-            if (!enabled || ampsDb == null) {
+            if (!eqOn && boostPreampDb == 0f) {
                 player.setEqualizer(null);
                 return;
             }
             MediaPlayer.Equalizer eq = MediaPlayer.Equalizer.create();
             if (eq == null) return;
-            int n = Math.min(ampsDb.length, MediaPlayer.Equalizer.getBandCount());
-            for (int i = 0; i < n; i++) {
-                eq.setAmp(i, Math.max(-20f, Math.min(20f, ampsDb[i])));
+            eq.setPreAmp(Math.max(-20f, Math.min(20f, boostPreampDb)));
+            if (eqOn && eqAmpsDb != null) {
+                int n = Math.min(eqAmpsDb.length,
+                        MediaPlayer.Equalizer.getBandCount());
+                for (int i = 0; i < n; i++) {
+                    eq.setAmp(i, Math.max(-20f,
+                            Math.min(20f, eqAmpsDb[i])));
+                }
             }
             player.setEqualizer(eq);
         } catch (Exception ignored) {
