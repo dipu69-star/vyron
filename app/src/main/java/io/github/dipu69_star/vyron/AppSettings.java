@@ -2,6 +2,10 @@ package io.github.dipu69_star.vyron;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Typeface;
+
+import java.io.File;
+import java.util.Calendar;
 
 /**
  * App-wide settings, stored in SharedPreferences ("vyron_settings").
@@ -232,6 +236,75 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
+    // Subtitle font (2.6): an imported .ttf/.otf is copied into the
+    // app's private files dir (so it survives the original file being
+    // moved or deleted) and only its display name is kept here. The
+    // player applies it to the same subtitle TextView that renders
+    // both external files and embedded timed-text tracks.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_SUB_FONT_NAME = "sub_font_name"; // String
+
+    /** Where the imported subtitle font lives inside private storage. */
+    public static File subFontFile(Context c) {
+        return new File(c.getFilesDir(), "subtitle-font.ttf");
+    }
+
+    /** Display name of the imported font, or null for the default font. */
+    public static String subFontName(Context c) {
+        String n = prefs(c).getString(KEY_SUB_FONT_NAME, null);
+        return n == null || n.isEmpty() ? null : n;
+    }
+
+    public static void setSubFontName(Context c, String name) {
+        cachedSubTypeface = null;
+        if (name == null || name.isEmpty()) {
+            prefs(c).edit().remove(KEY_SUB_FONT_NAME).apply();
+        } else {
+            prefs(c).edit().putString(KEY_SUB_FONT_NAME, name).apply();
+        }
+    }
+
+    /** Removes the imported font (file + name) and returns to default. */
+    public static void clearSubFont(Context c) {
+        try {
+            File f = subFontFile(c);
+            if (f.exists()) f.delete();
+        } catch (Exception ignored) {
+            // Clearing the name below is what actually switches back.
+        }
+        setSubFontName(c, null);
+    }
+
+    private static Typeface cachedSubTypeface;
+    private static long cachedSubFontStamp = -1;
+
+    /**
+     * The typeface for the subtitle line: the imported font when one is
+     * set and its file still loads, otherwise {@link Typeface#DEFAULT}.
+     * A missing or corrupt file falls back quietly — this runs on the
+     * player's hot path and must never throw or toast.
+     */
+    public static Typeface subTypeface(Context c) {
+        if (subFontName(c) == null) return Typeface.DEFAULT;
+        File f = subFontFile(c);
+        if (!f.isFile() || f.length() == 0) return Typeface.DEFAULT;
+        long stamp = f.lastModified() ^ (f.length() << 1);
+        if (cachedSubTypeface != null && stamp == cachedSubFontStamp) {
+            return cachedSubTypeface;
+        }
+        try {
+            Typeface tf = Typeface.createFromFile(f);
+            if (tf == null) return Typeface.DEFAULT;
+            cachedSubTypeface = tf;
+            cachedSubFontStamp = stamp;
+            return tf;
+        } catch (Throwable t) {
+            return Typeface.DEFAULT;
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Tab visibility (2.5): which optional tabs the bottom nav shows.
     // Home and Settings are always visible.
     // ------------------------------------------------------------------
@@ -262,6 +335,79 @@ public final class AppSettings {
 
     public static void setShowNetworkTab(Context c, boolean show) {
         prefs(c).edit().putBoolean(KEY_TAB_NETWORK, show).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Background play (2.6): when ON (the default), leaving the
+    // player while a video is playing hands playback over to the
+    // background service automatically; when OFF, leaving simply
+    // pauses, as before 2.6. The player's ⋮ menu item hands off
+    // manually regardless of this toggle.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_BACKGROUND_PLAY = "background_play";
+
+    public static boolean backgroundPlay(Context c) {
+        return prefs(c).getBoolean(KEY_BACKGROUND_PLAY, true);
+    }
+
+    public static void setBackgroundPlay(Context c, boolean on) {
+        prefs(c).edit().putBoolean(KEY_BACKGROUND_PLAY, on).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Season effects (2.6): a decorative particle overlay on the
+    // library screens (MainActivity only, never over video).
+    // "auto" follows the calendar with a Bangladesh mapping:
+    // winter from November to February, summer the rest of the year.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_SEASON = "season_effect";
+
+    public static final String SEASON_AUTO = "auto";
+    public static final String SEASON_WINTER = "winter";
+    public static final String SEASON_SUMMER = "summer";
+    public static final String SEASON_OFF = "off";
+
+    public static final String[] SEASON_KEYS =
+            {SEASON_AUTO, SEASON_WINTER, SEASON_SUMMER, SEASON_OFF};
+    public static final String[] SEASON_LABELS =
+            {"Auto", "Winter", "Summer", "Off"};
+
+    /** What the user picked: one of the SEASON_* keys. */
+    public static String seasonChoice(Context c) {
+        String v = prefs(c).getString(KEY_SEASON, SEASON_AUTO);
+        for (String k : SEASON_KEYS) {
+            if (k.equals(v)) return k;
+        }
+        return SEASON_AUTO;
+    }
+
+    public static void setSeasonChoice(Context c, String key) {
+        prefs(c).edit().putString(KEY_SEASON, key).apply();
+    }
+
+    public static String seasonLabel(Context c) {
+        String choice = seasonChoice(c);
+        for (int i = 0; i < SEASON_KEYS.length; i++) {
+            if (SEASON_KEYS[i].equals(choice)) return SEASON_LABELS[i];
+        }
+        return SEASON_LABELS[0];
+    }
+
+    /** The effect in force right now: SEASON_WINTER, SEASON_SUMMER or SEASON_OFF. */
+    public static String seasonEffective(Context c) {
+        String choice = seasonChoice(c);
+        if (SEASON_WINTER.equals(choice) || SEASON_SUMMER.equals(choice)
+                || SEASON_OFF.equals(choice)) {
+            return choice;
+        }
+        int month = Calendar.getInstance().get(Calendar.MONTH); // 0-based
+        boolean winter = month == Calendar.NOVEMBER
+                || month == Calendar.DECEMBER
+                || month == Calendar.JANUARY
+                || month == Calendar.FEBRUARY;
+        return winter ? SEASON_WINTER : SEASON_SUMMER;
     }
 
     // ------------------------------------------------------------------
