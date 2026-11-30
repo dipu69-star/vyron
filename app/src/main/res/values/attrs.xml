@@ -8,4 +8,7 @@
     <attr name="vyronTextSecondary" format="color" />
     <attr name="vyronDivider" format="color" />
     <attr name="vyronProgressTrack" format="color" />
+    <!-- User-selectable accent (Purple / Blue / Cyan). Set by the base
+         themes and overridden at runtime by the Accent* overlay styles. -->
+    <attr name="vyronAccent" format="color" />
 </resources>
