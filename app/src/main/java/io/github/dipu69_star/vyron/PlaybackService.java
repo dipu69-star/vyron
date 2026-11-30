@@ -7,16 +7,19 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -86,6 +89,8 @@ public class PlaybackService extends Service {
     private static final List<Listener> LISTENERS = new CopyOnWriteArrayList<>();
     private static Session session;
     private static PlaybackService instance;
+    /** Last background-play failure, for the UI to surface (2.6). */
+    private static String lastError;
 
     private MediaPlayer player;
     private VyronDb db;
@@ -157,11 +162,17 @@ public class PlaybackService extends Service {
         }
     }
 
+    /** The last background-play failure message, or null (2.6). */
+    public static String lastError() {
+        return lastError;
+    }
+
     /** Starts (or replaces) background playback of a queue. */
     public static void start(Context context, ArrayList<String> keys,
                              ArrayList<String> uris, ArrayList<String> titles,
                              ArrayList<Long> ids, int index,
                              int positionMs, float speed) {
+        lastError = null;
         session = new Session(keys, uris, titles, ids, index, speed);
         Intent intent = new Intent(context, PlaybackService.class);
         intent.setAction(ACTION_START);
@@ -176,6 +187,9 @@ public class PlaybackService extends Service {
 
     /** Sends a control action (notification buttons / mini player). */
     public static void control(Context context, String action) {
+        // Only a live service can take controls; startService() for a
+        // dead one would throw from the background on modern Android.
+        if (instance == null) return;
         Intent intent = new Intent(context, PlaybackService.class);
         intent.setAction(action);
         context.startService(intent);
@@ -221,6 +235,7 @@ public class PlaybackService extends Service {
                 .build());
         player.setOnPreparedListener(mp -> {
             prepared = true;
+            lastError = null;
             int pos = pendingPosition;
             pendingPosition = 0;
             if (pos > 0) mp.seekTo(pos);
@@ -229,15 +244,22 @@ public class PlaybackService extends Service {
                         new PlaybackParams().setSpeed(sessionSpeed()));
             } catch (Exception ignored) {
             }
-            if (wantPlay) mp.start();
+            if (wantPlay) {
+                try {
+                    mp.start();
+                } catch (Exception e) {
+                    failPlayback("could not start playback");
+                    return;
+                }
+            }
             updateNotification();
             notifyListeners();
         });
         player.setOnCompletionListener(mp -> onTrackCompleted());
         player.setOnErrorListener((mp, what, extra) -> {
-            // A stream that fails in the background: stop cleanly
-            // instead of sitting silent in the foreground.
-            stopSelf();
+            // A stream that fails in the background: say so out loud
+            // (2.6) instead of dying silently, then stop.
+            failPlayback("playback error " + what + "/" + extra);
             return true;
         });
     }
@@ -258,7 +280,7 @@ public class PlaybackService extends Service {
         }
         // Foreground promotion must happen promptly after
         // startForegroundService, before any async prepare.
-        startForeground(NOTIFICATION_ID, buildNotification());
+        promoteForeground();
         if (ACTION_START.equals(action)) {
             wantPlay = true;
             requestFocus();
@@ -311,6 +333,51 @@ public class PlaybackService extends Service {
     // Playback control
     // ------------------------------------------------------------------
 
+    /**
+     * Promotes to the foreground with the media-playback type
+     * declared in the manifest (2.6): on API 29+ the type is passed
+     * explicitly so targetSdk 34+ rules are satisfied even if the
+     * manifest value is ever dropped, with a plain call as fallback.
+     */
+    private void promoteForeground() {
+        Notification n = buildNotification();
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, n,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, n);
+            }
+        } catch (Exception e) {
+            try {
+                startForeground(NOTIFICATION_ID, n);
+            } catch (Exception ignored) {
+                // Nothing more can be done; playback continues and
+                // updateNotification() still posts the controls.
+            }
+        }
+    }
+
+    /**
+     * Background playback failed (2.6): record why, tell the user
+     * with a toast instead of vanishing silently, then stop.
+     */
+    private void failPlayback(String reason) {
+        String title = session != null ? session.title() : null;
+        lastError = reason;
+        final String message = "Background play stopped"
+                + (title != null ? " — " + title : "")
+                + " (" + reason + ")";
+        handler.post(() -> {
+            try {
+                Toast.makeText(getApplicationContext(), message,
+                        Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {
+            }
+        });
+        stopSelf();
+    }
+
     private void load(int index, int positionMs) {
         if (session == null || index < 0 || index >= session.keys.size()) {
             stopSelf();
@@ -320,17 +387,42 @@ public class PlaybackService extends Service {
         session.index = index;
         prepared = false;
         pendingPosition = positionMs;
+        String uriStr = session.uris.get(index);
         try {
             player.reset();
-            player.setDataSource(session.uris.get(index));
+            setDataSource(uriStr);
             db.markOpened(session.key());
             player.prepareAsync();
         } catch (Exception e) {
-            stopSelf();
+            failPlayback("could not open " + session.title());
             return;
         }
         updateNotification();
         notifyListeners();
+    }
+
+    /**
+     * Opens a queue URI (2.6). Local library items are MediaStore
+     * content:// URIs: the (Context, Uri) overload resolves them
+     * through the ContentResolver with this app's own read grant —
+     * the plain String overload can fail on them from a Service
+     * context, which silently killed background play before 2.6.
+     * Falls back to the String overload (file paths, proxy and
+     * stream URLs) when the Uri route throws.
+     */
+    private void setDataSource(String uriStr) throws Exception {
+        Uri uri = Uri.parse(uriStr);
+        String scheme = uri.getScheme();
+        if (scheme == null || "content".equals(scheme)
+                || "file".equals(scheme) || "android.resource".equals(scheme)) {
+            try {
+                player.setDataSource(getApplicationContext(), uri);
+                return;
+            } catch (Exception e) {
+                // Fall through to the String overload below.
+            }
+        }
+        player.setDataSource(uriStr);
     }
 
     private void step(int delta) {
@@ -338,6 +430,7 @@ public class PlaybackService extends Service {
         int next = session.index + delta;
         if (next < 0 || next >= session.keys.size()) return;
         wantPlay = true;
+        requestFocus();
         load(next, 0);
     }
 
