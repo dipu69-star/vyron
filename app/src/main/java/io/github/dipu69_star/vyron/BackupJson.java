@@ -67,6 +67,14 @@ public final class BackupJson {
         settings.put("subColor", AppSettings.subColor(context));
         settings.put("subBg", AppSettings.subBg(context));
         settings.put("subDelayMs", AppSettings.subDelayMs(context));
+        settings.put("tabFolders", AppSettings.showFoldersTab(context));
+        settings.put("tabPlaylists", AppSettings.showPlaylistsTab(context));
+        settings.put("tabNetwork", AppSettings.showNetworkTab(context));
+        settings.put("backgroundPlay", AppSettings.backgroundPlay(context));
+        settings.put("season", AppSettings.seasonChoice(context));
+        // Deliberately NOT included: the subtitle font name (the font
+        // file itself lives in private storage and is not portable),
+        // the app-lock PIN, and server passwords / Jellyfin tokens.
         root.put("settings", settings);
 
         JSONArray playlists = new JSONArray();
@@ -283,6 +291,26 @@ public final class BackupJson {
         }
         if (s.has("subDelayMs")) {
             AppSettings.setSubDelayMs(context, s.optInt("subDelayMs", 0));
+        }
+        if (s.has("tabFolders")) {
+            AppSettings.setShowFoldersTab(context, s.optBoolean("tabFolders"));
+        }
+        if (s.has("tabPlaylists")) {
+            AppSettings.setShowPlaylistsTab(context,
+                    s.optBoolean("tabPlaylists"));
+        }
+        if (s.has("tabNetwork")) {
+            AppSettings.setShowNetworkTab(context, s.optBoolean("tabNetwork"));
+        }
+        if (s.has("backgroundPlay")) {
+            AppSettings.setBackgroundPlay(context,
+                    s.optBoolean("backgroundPlay"));
+        }
+        if (s.has("season")) {
+            String v = s.optString("season");
+            for (String k : AppSettings.SEASON_KEYS) {
+                if (k.equals(v)) AppSettings.setSeasonChoice(context, v);
+            }
         }
     }
 
