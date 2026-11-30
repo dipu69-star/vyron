@@ -8,7 +8,6 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android-3DDC84" alt="Platform: Android">
-  <img src="https://img.shields.io/badge/License-GPL--3.0-blue" alt="License: GPL-3.0">
   <img src="https://img.shields.io/github/downloads/dipu69-star/vyron/total?label=downloads&color=2ea44f" alt="Downloads">
   <img src="https://img.shields.io/github/stars/dipu69-star/vyron?label=stars&color=blue" alt="Stars">
 </p>
