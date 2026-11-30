@@ -114,6 +114,9 @@ public class MainActivity extends Activity {
     private final View[] tabViews = new View[5];
     private int currentTab = TAB_HOME;
 
+    /** Silent update check runs once per process, not on every recreate. */
+    private static boolean updateCheckRan;
+
     // Home
     private ListView homeList;
     private TextView homeEmpty;
@@ -232,6 +235,18 @@ public class MainActivity extends Activity {
         } else {
             showPermissionPanel();
             requestVideoPermission();
+        }
+
+        // Silent update check, once per app start: only an available
+        // update is surfaced; up-to-date and failures stay invisible.
+        if (!updateCheckRan) {
+            updateCheckRan = true;
+            UpdateChecker.checkAsync(this, result -> {
+                if (result.status == UpdateChecker.Status.UPDATE_AVAILABLE
+                        && !isFinishing() && !isDestroyed()) {
+                    showUpdateDialog(result);
+                }
+            });
         }
     }
 
@@ -1877,17 +1892,65 @@ public class MainActivity extends Activity {
                         .setNegativeButton("Cancel", null)
                         .show());
 
-        findViewById(R.id.row_about).setOnClickListener(v ->
-                new AlertDialog.Builder(this)
-                        .setTitle("About")
-                        .setMessage("VYRON\nVersion 2.1\n"
-                                + "Package: io.github.dipu69_star.vyron\n\n"
-                                + "A native Android video player. Your videos and "
-                                + "playback data never leave your device.")
-                        .setPositiveButton("OK", null)
-                        .show());
+        findViewById(R.id.row_about).setOnClickListener(v -> {
+            String version = "?";
+            try {
+                version = getPackageManager()
+                        .getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception ignored) {
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("About")
+                    .setMessage("VYRON\nVersion " + version + "\n"
+                            + "Package: io.github.dipu69_star.vyron\n\n"
+                            + "A native Android video player. Your videos and "
+                            + "playback data never leave your device.")
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_update).setOnClickListener(v ->
+                UpdateChecker.checkAsync(this, result -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    switch (result.status) {
+                        case UPDATE_AVAILABLE:
+                            showUpdateDialog(result);
+                            break;
+                        case UP_TO_DATE:
+                            Toast.makeText(this, "You're on the latest version",
+                                    Toast.LENGTH_SHORT).show();
+                            break;
+                        default:
+                            Toast.makeText(this, "Update check failed — "
+                                            + "check your connection and try again",
+                                    Toast.LENGTH_LONG).show();
+                            break;
+                    }
+                }));
 
         refreshSettingsValues();
+    }
+
+    /** Dialog shown when GitHub has a newer VYRON release than this build. */
+    private void showUpdateDialog(UpdateChecker.Result result) {
+        String message = "VYRON " + result.latestVersion + " is available.";
+        if (result.notes != null && !result.notes.isEmpty()) {
+            message += "\n\n" + result.notes;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage(message)
+                .setPositiveButton("Download", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                Uri.parse(result.downloadUrl)));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Could not open the download link",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     private void refreshSettingsValues() {
