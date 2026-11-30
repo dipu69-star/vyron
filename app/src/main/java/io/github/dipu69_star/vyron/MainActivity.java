@@ -29,6 +29,7 @@ import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -36,6 +37,7 @@ import android.widget.EditText;
 import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -62,10 +64,16 @@ import java.util.Set;
  *               Favorites / All Videos sections, with search.
  *   Folders   — videos grouped by their containing folder.
  *   Playlists — built-in Favorites + user playlists in SQLite.
- *   Network   — play a direct http(s) URL, with stream history.
+ *   Network   — saved FTP/WebDAV servers (2.4, browsed in
+ *               ServerBrowseActivity), plus play a direct http(s)
+ *               URL, with stream history.
  *   Settings  — theme, default speed, seek duration, auto-play next,
- *               resume mode, clear history, about. Every row works and
- *               persists (AppSettings / VyronDb).
+ *               resume mode, clear history, backup export/import
+ *               (2.4), about. Every row works and persists
+ *               (AppSettings / VyronDb).
+ *
+ * A mini player bar above the bottom nav mirrors the background
+ * PlaybackService (2.4) while it is active.
  */
 public class MainActivity extends Activity {
 
@@ -183,6 +191,20 @@ public class MainActivity extends Activity {
     private UrlAdapter urlAdapter;
     private TextView urlEmpty;
 
+    // Saved servers (2.4)
+    private ListView serverList;
+    private ServerAdapter serverAdapter;
+    private TextView serverEmpty;
+    private static final int REQ_EXPORT_DOC = 1003;
+    private static final int REQ_IMPORT_DOC = 1004;
+
+    // Mini player (2.4): mirrors the background PlaybackService
+    private View miniPlayer;
+    private TextView miniTitle;
+    private Button miniToggle;
+    private final PlaybackService.Listener miniListener =
+            this::updateMiniPlayer;
+
     // Settings value labels
     private TextView valTheme, valAccent, valSpeed, valSeek, valAutoplay, valResume;
 
@@ -223,9 +245,11 @@ public class MainActivity extends Activity {
         setupFolders();
         setupPlaylists();
         setupNetwork();
+        setupServers();
         setupSettings();
         setupViewControls();
         setupSelectionBar();
+        setupMiniPlayer();
 
         findViewById(R.id.grant_button).setOnClickListener(v -> requestVideoPermission());
 
@@ -253,6 +277,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        updateMiniPlayer();
         if (libraryLoaded && hasVideoPermission()) {
             refreshStates();
             rebuildHome();
@@ -270,6 +295,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        PlaybackService.removeListener(miniListener);
         if (db != null) db.close();
         super.onDestroy();
     }
@@ -332,7 +358,10 @@ public class MainActivity extends Activity {
             viewControls.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
         }
         if (tab == TAB_PLAYLISTS) refreshPlaylistList();
-        if (tab == TAB_NETWORK) refreshUrlHistory();
+        if (tab == TAB_NETWORK) {
+            refreshUrlHistory();
+            refreshServers();
+        }
         if (tab == TAB_SETTINGS) refreshSettingsValues();
     }
 
@@ -694,6 +723,7 @@ public class MainActivity extends Activity {
     /** Launches the Shorts player with the given queue. */
     private void playShorts(List<VideoItem> queue, int index) {
         if (queue == null || queue.isEmpty() || index < 0) return;
+        if (PlaybackService.isActive()) PlaybackService.stop(this);
         ArrayList<String> keys = new ArrayList<>();
         ArrayList<String> uris = new ArrayList<>();
         ArrayList<String> titles = new ArrayList<>();
@@ -1257,6 +1287,34 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null && v != null) {
                 handleTreePicked(data, v);
             }
+        } else if (requestCode == REQ_EXPORT_DOC) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                try {
+                    BackupJson.exportTo(this, db, data.getData());
+                    Toast.makeText(this, "Backup saved",
+                            Toast.LENGTH_SHORT).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Export failed: " + e.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        } else if (requestCode == REQ_IMPORT_DOC) {
+            if (resultCode == RESULT_OK && data != null
+                    && data.getData() != null) {
+                try {
+                    String summary =
+                            BackupJson.importFrom(this, db, data.getData());
+                    Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
+                    refreshPlaylistList();
+                    refreshServers();
+                    // Theme/accent/sort may have changed: rebuild fully.
+                    recreate();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Import failed: " + e.getMessage(),
+                            Toast.LENGTH_LONG).show();
+                }
+            }
         }
     }
 
@@ -1774,6 +1832,258 @@ public class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
+    // Saved servers (2.4): FTP / WebDAV, browsed by ServerBrowseActivity
+    // ------------------------------------------------------------------
+
+    private void setupServers() {
+        serverList = findViewById(R.id.server_list);
+        serverEmpty = findViewById(R.id.server_empty);
+        serverAdapter = new ServerAdapter();
+        serverList.setAdapter(serverAdapter);
+        styleList(serverList);
+
+        findViewById(R.id.btn_add_server).setOnClickListener(
+                v -> showServerDialog(null));
+        serverList.setOnItemClickListener((parent, view, position, id) -> {
+            VyronDb.Server s = db.getServers().get(position);
+            Intent intent = new Intent(this, ServerBrowseActivity.class);
+            intent.putExtra(ServerBrowseActivity.EXTRA_SERVER_ID, s.id);
+            startActivity(intent);
+        });
+        serverList.setOnItemLongClickListener((parent, view, position, id) -> {
+            final VyronDb.Server s = db.getServers().get(position);
+            new AlertDialog.Builder(this)
+                    .setTitle(s.name)
+                    .setItems(new String[]{"Open", "Edit", "Delete"},
+                            (dialog, which) -> {
+                                if (which == 0) {
+                                    Intent intent = new Intent(this,
+                                            ServerBrowseActivity.class);
+                                    intent.putExtra(ServerBrowseActivity
+                                            .EXTRA_SERVER_ID, s.id);
+                                    startActivity(intent);
+                                } else if (which == 1) {
+                                    showServerDialog(s);
+                                } else {
+                                    new AlertDialog.Builder(this)
+                                            .setTitle("Delete server?")
+                                            .setMessage(s.name)
+                                            .setPositiveButton("Delete",
+                                                    (d, w) -> {
+                                                        db.deleteServer(s.id);
+                                                        refreshServers();
+                                                    })
+                                            .setNegativeButton("Cancel", null)
+                                            .show();
+                                }
+                            })
+                    .show();
+            return true;
+        });
+        refreshServers();
+    }
+
+    private void refreshServers() {
+        if (serverAdapter == null) return;
+        serverAdapter.notifyDataSetChanged();
+        boolean empty = db.getServers().isEmpty();
+        serverEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        serverList.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (!empty) capServerListHeight();
+    }
+
+    /** Keeps the (non-scrolling) Network tab compact: at most ~3 rows. */
+    private void capServerListHeight() {
+        int count = Math.min(serverAdapter.getCount(), 3);
+        if (count == 0) return;
+        View child = serverAdapter.getView(0, null, serverList);
+        child.measure(View.MeasureSpec.makeMeasureSpec(
+                        serverList.getWidth(), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.UNSPECIFIED);
+        int row = child.getMeasuredHeight();
+        ViewGroup.LayoutParams lp = serverList.getLayoutParams();
+        int target = row * count + (count - 1);
+        if (lp.height != target) {
+            lp.height = target;
+            serverList.setLayoutParams(lp);
+        }
+    }
+
+    private class ServerAdapter extends BaseAdapter {
+        @Override public int getCount() { return db.getServers().size(); }
+        @Override public Object getItem(int position) {
+            return db.getServers().get(position);
+        }
+        @Override public long getItemId(int position) {
+            return db.getServers().get(position).id;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            if (convertView == null) {
+                convertView = getLayoutInflater()
+                        .inflate(R.layout.item_server, parent, false);
+            }
+            VyronDb.Server s = db.getServers().get(position);
+            TextView name = convertView.findViewById(R.id.server_name);
+            TextView meta = convertView.findViewById(R.id.server_meta);
+            name.setText(s.name);
+            String typeLabel = VyronDb.SERVER_WEBDAV.equals(s.type)
+                    ? (s.secure != 0 ? "WebDAV (HTTPS)" : "WebDAV (HTTP)")
+                    : "FTP";
+            meta.setText(typeLabel + " • " + s.host + ":"
+                    + s.effectivePort() + " • " + s.basePath);
+            return convertView;
+        }
+    }
+
+    /** Add / edit server form. Every field maps to the servers table. */
+    private void showServerDialog(final VyronDb.Server existing) {
+        final boolean editing = existing != null;
+        final VyronDb.Server s = editing ? existing : new VyronDb.Server();
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        form.setPadding(pad, pad / 2, pad, 0);
+
+        final EditText nameIn = serverField(form, "Name", s.name, false);
+        final Spinner typeIn = new Spinner(this);
+        ArrayAdapter<String> typeAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"FTP", "WebDAV"});
+        typeIn.setAdapter(typeAdapter);
+        typeIn.setSelection(VyronDb.SERVER_WEBDAV.equals(s.type) ? 1 : 0);
+        form.addView(typeIn);
+        final EditText hostIn = serverField(form, "Host (e.g. 192.168.1.5)",
+                s.host, false);
+        final EditText portIn = serverField(form,
+                "Port (blank = default)", s.port > 0
+                        ? String.valueOf(s.port) : "", true);
+        final EditText baseIn = serverField(form, "Base path",
+                s.basePath, false);
+        final EditText userIn = serverField(form,
+                "Username (blank = anonymous)", s.username, false);
+        final EditText passIn = serverField(form, "Password",
+                s.password, false);
+        passIn.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final CheckBox httpsIn = new CheckBox(this);
+        httpsIn.setText("Use HTTPS (WebDAV only)");
+        httpsIn.setChecked(s.secure != 0);
+        form.addView(httpsIn);
+
+        new AlertDialog.Builder(this)
+                .setTitle(editing ? "Edit server" : "Add server")
+                .setView(form)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String name = nameIn.getText().toString().trim();
+                    String host = hostIn.getText().toString().trim();
+                    if (name.isEmpty() || host.isEmpty()) {
+                        Toast.makeText(this, "Name and host are required",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    s.name = name;
+                    s.type = typeIn.getSelectedItemPosition() == 1
+                            ? VyronDb.SERVER_WEBDAV : VyronDb.SERVER_FTP;
+                    s.host = host;
+                    String portText = portIn.getText().toString().trim();
+                    try {
+                        s.port = portText.isEmpty()
+                                ? 0 : Integer.parseInt(portText);
+                    } catch (NumberFormatException e) {
+                        s.port = 0;
+                    }
+                    s.basePath = ServerSource.normalizeBase(
+                            baseIn.getText().toString());
+                    s.username = userIn.getText().toString().trim();
+                    s.password = passIn.getText().toString();
+                    s.secure = httpsIn.isChecked() ? 1 : 0;
+                    db.saveServer(s);
+                    refreshServers();
+                    Toast.makeText(this, "Server saved",
+                            Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private EditText serverField(LinearLayout form, String hint,
+                                 String value, boolean numeric) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        if (value != null) e.setText(value);
+        if (numeric) {
+            e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        }
+        form.addView(e);
+        return e;
+    }
+
+    // ------------------------------------------------------------------
+    // Mini player (2.4): mirrors the background PlaybackService
+    // ------------------------------------------------------------------
+
+    private void setupMiniPlayer() {
+        miniPlayer = findViewById(R.id.mini_player);
+        miniTitle = findViewById(R.id.mini_title);
+        miniToggle = findViewById(R.id.mini_toggle);
+        PlaybackService.addListener(miniListener);
+        findViewById(R.id.mini_prev).setOnClickListener(
+                v -> PlaybackService.previous(this));
+        miniToggle.setOnClickListener(v -> PlaybackService.toggle(this));
+        findViewById(R.id.mini_next).setOnClickListener(
+                v -> PlaybackService.next(this));
+        findViewById(R.id.mini_close).setOnClickListener(
+                v -> PlaybackService.stop(this));
+        miniPlayer.setOnClickListener(v -> reclaimBackgroundPlayback());
+        updateMiniPlayer();
+    }
+
+    private void updateMiniPlayer() {
+        if (miniPlayer == null) return;
+        PlaybackService.Session s = PlaybackService.session();
+        if (!PlaybackService.isActive() || s == null) {
+            miniPlayer.setVisibility(View.GONE);
+            return;
+        }
+        miniPlayer.setVisibility(View.VISIBLE);
+        miniTitle.setText(s.title());
+        miniToggle.setText(PlaybackService.isPlaying() ? "Pause" : "Play");
+    }
+
+    /**
+     * Tapping the mini player reopens the full player on the same
+     * queue item at the service's position; the service stops first,
+     * so the audio never doubles.
+     */
+    private void reclaimBackgroundPlayback() {
+        PlaybackService.Session s = PlaybackService.session();
+        if (s == null) return;
+        int position = PlaybackService.currentPosition();
+        int index = s.index;
+        ArrayList<String> keys = new ArrayList<>(s.keys);
+        ArrayList<String> uris = new ArrayList<>(s.uris);
+        ArrayList<String> titles = new ArrayList<>(s.titles);
+        long[] ids = new long[s.ids.size()];
+        for (int i = 0; i < ids.length; i++) ids[i] = s.ids.get(i);
+        PlaybackService.stop(this);
+        Intent intent = new Intent(this, PlayerActivity.class);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_PATHS, keys);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_URIS, uris);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_TITLES, titles);
+        intent.putExtra(PlayerActivity.EXTRA_IDS, ids);
+        intent.putExtra(PlayerActivity.EXTRA_INDEX, index);
+        intent.putExtra(PlayerActivity.EXTRA_START_POS, (long) position);
+        intent.putExtra(PlayerActivity.EXTRA_URI, uris.get(index));
+        intent.putExtra(PlayerActivity.EXTRA_TITLE, titles.get(index));
+        intent.putExtra(PlayerActivity.EXTRA_ID, ids[index]);
+        startActivity(intent);
+    }
+
+    // ------------------------------------------------------------------
     // SETTINGS tab
     // ------------------------------------------------------------------
 
@@ -1891,6 +2201,31 @@ public class MainActivity extends Activity {
                         })
                         .setNegativeButton("Cancel", null)
                         .show());
+
+        findViewById(R.id.row_export).setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(Intent.EXTRA_TITLE, "vyron-backup.json");
+            try {
+                startActivityForResult(intent, REQ_EXPORT_DOC);
+            } catch (Exception e) {
+                Toast.makeText(this, "No file manager available",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        findViewById(R.id.row_import).setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            try {
+                startActivityForResult(intent, REQ_IMPORT_DOC);
+            } catch (Exception e) {
+                Toast.makeText(this, "No file manager available",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
 
         findViewById(R.id.row_about).setOnClickListener(v -> {
             String version = "?";
@@ -2159,6 +2494,8 @@ public class MainActivity extends Activity {
 
     private void launchPlayer(ArrayList<String> keys, ArrayList<String> uris,
                               ArrayList<String> titles, long[] ids, int index) {
+        // Foreground playback takes over: never two audios at once (2.4).
+        if (PlaybackService.isActive()) PlaybackService.stop(this);
         Intent i = new Intent(this, PlayerActivity.class);
         i.putStringArrayListExtra(PlayerActivity.EXTRA_PATHS, keys);
         i.putStringArrayListExtra(PlayerActivity.EXTRA_URIS, uris);
