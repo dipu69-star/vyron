@@ -1,5 +1,8 @@
 package io.github.dipu69_star.vyron;
 
+import android.animation.Animator;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -10,6 +13,10 @@ import android.content.pm.ActivityInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.media.AudioManager;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
@@ -37,6 +44,7 @@ import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -88,6 +96,25 @@ import java.util.Random;
  * real extractor data. Deliberately absent (mpv-only, impossible on
  * framework MediaPlayer): video filters, mpv OSD/statistics pages
  * and decoder switching — nothing in the UI pretends they exist.
+ *
+ * 3.0 additions (look and layout only — the playback engine and
+ * every 2.9 behaviour are untouched): a premium glassmorphism
+ * redesign of the player interface. Compact top toolbar (48dp touch
+ * targets wearing ~40dp glass discs, filename in a glass pill with
+ * fading-edge truncation, tapping the pill opens Media info, exactly
+ * four circles on the right: audio / subtitles / PiP / menu); a
+ * centre cluster (previous · rewind · LARGE play · forward · next)
+ * whose play button carries an accent-coloured glowing ring with a
+ * soft pulsing halo; a slim bottom row (small lock disc, aspect,
+ * speed pill — background play, repeat and rotate on the right);
+ * a 2dp seek track with a glowing accent thumb; controls that fade
+ * in/out instead of flipping; and a Glass intensity setting
+ * (Soft / Medium / Strong) that scales the glass fill/stroke
+ * alphas. Real backdrop blur is used only where framework APIs
+ * honestly allow it: the settings sheet's Dialog window gets
+ * blur-behind on Android 12+. The floating controls sit over a
+ * SurfaceView, which framework views cannot blur — there the
+ * premium look is layered translucent glass, by design.
  */
 public class PlayerActivity extends Activity {
 
@@ -149,6 +176,18 @@ public class PlayerActivity extends Activity {
     private ImageButton backgroundBtn;
     private LinearLayout seekRow;
     private SeekFxView seekFx;
+
+    // Glass redesign (3.0)
+    private LinearLayout titlePill;
+    private ImageView titleCamIcon;
+    private ImageView titleChevron;
+    private View centreGlow;
+    private ImageButton repeatBtn;
+    /** Pulse animating the centre glow; runs only while visible. */
+    private AnimatorSet glowPulse;
+    /** Generation counter guarding the controls fade end-action. */
+    private int overlayFadeGen = 0;
+    private static final long CONTROLS_FADE_MS = 180;
     /** True while a gesture seek temporarily revealed the controls. */
     private boolean tempSeekReveal = false;
     /** Where the pending single tap landed (for the 2.9 tap modes). */
@@ -253,9 +292,91 @@ public class PlayerActivity extends Activity {
 
     private final Runnable hideRunnable = () -> {
         if (videoView != null && videoView.isPlaying() && !locked) {
-            overlay.setVisibility(View.GONE);
+            fadeOutControls();
         }
     };
+
+    // ------------------------------------------------------------------
+    // Controls fade + centre glow (3.0): the overlay fades in and
+    // out over ~180ms instead of flipping visibility, and the centre
+    // play button's accent halo pulses only while the controls are
+    // on screen. One shared pair of helpers — every show/hide call
+    // site goes through them, so the timing is consistent and no
+    // animator is allocated per call (the fade uses the view's own
+    // ViewPropertyAnimator; the pulse is built once and reused).
+    // ------------------------------------------------------------------
+
+    private void fadeInControls() {
+        if (overlay == null) return;
+        ++overlayFadeGen;
+        overlay.animate().cancel();
+        if (overlay.getVisibility() != View.VISIBLE) {
+            overlay.setAlpha(0f);
+            overlay.setVisibility(View.VISIBLE);
+        }
+        overlay.animate().alpha(1f).setDuration(CONTROLS_FADE_MS).start();
+        startGlow();
+    }
+
+    private void fadeOutControls() {
+        if (overlay == null) return;
+        stopGlow();
+        if (overlay.getVisibility() != View.VISIBLE) return;
+        final int gen = ++overlayFadeGen;
+        overlay.animate().cancel();
+        overlay.animate().alpha(0f).setDuration(CONTROLS_FADE_MS)
+                .withEndAction(() -> {
+                    // A fade-in that started meanwhile bumps the
+                    // generation and makes this stale action a no-op.
+                    if (gen == overlayFadeGen && overlay != null) {
+                        overlay.setVisibility(View.GONE);
+                        overlay.setAlpha(1f);
+                    }
+                }).start();
+    }
+
+    /** Instant hide for PiP transitions, where a fade would lag. */
+    private void hideControlsNow() {
+        if (overlay == null) return;
+        ++overlayFadeGen;
+        overlay.animate().cancel();
+        stopGlow();
+        overlay.setAlpha(1f);
+        overlay.setVisibility(View.GONE);
+    }
+
+    private void startGlow() {
+        if (centreGlow == null) return;
+        centreGlow.setVisibility(View.VISIBLE);
+        if (glowPulse == null) {
+            ObjectAnimator alpha = ObjectAnimator.ofFloat(
+                    centreGlow, View.ALPHA, 0.55f, 1f);
+            ObjectAnimator scaleX = ObjectAnimator.ofFloat(
+                    centreGlow, View.SCALE_X, 0.96f, 1.05f);
+            ObjectAnimator scaleY = ObjectAnimator.ofFloat(
+                    centreGlow, View.SCALE_Y, 0.96f, 1.05f);
+            for (ObjectAnimator a : new ObjectAnimator[]{alpha, scaleX, scaleY}) {
+                a.setRepeatCount(ObjectAnimator.INFINITE);
+                a.setRepeatMode(ObjectAnimator.REVERSE);
+            }
+            AnimatorSet set = new AnimatorSet();
+            set.playTogether(alpha, scaleX, scaleY);
+            set.setDuration(1500);
+            set.setInterpolator(new AccelerateDecelerateInterpolator());
+            glowPulse = set;
+        }
+        if (!glowPulse.isStarted()) glowPulse.start();
+    }
+
+    private void stopGlow() {
+        if (glowPulse != null) glowPulse.cancel();
+        if (centreGlow != null) {
+            centreGlow.setAlpha(1f);
+            centreGlow.setScaleX(1f);
+            centreGlow.setScaleY(1f);
+            centreGlow.setVisibility(View.GONE);
+        }
+    }
 
     private final Runnable hideIndicatorsRunnable = () -> {
         gesturePill.setVisibility(View.GONE);
@@ -351,8 +472,11 @@ public class PlayerActivity extends Activity {
         videoContainer = findViewById(R.id.video_container);
         videoView = findViewById(R.id.video_view);
         overlay = findViewById(R.id.controls_overlay);
-        playPauseBtn = findViewById(R.id.btn_play_pause);
+        // 3.0: the one play/pause button lives in the centre
+        // cluster; both fields point at it (the old bottom
+        // transport row is gone).
         playCenterBtn = findViewById(R.id.btn_play_center);
+        playPauseBtn = playCenterBtn;
         speedBtn = findViewById(R.id.btn_speed);
         seekBar = findViewById(R.id.seek_bar);
         timeCurrent = findViewById(R.id.time_current);
@@ -375,6 +499,11 @@ public class PlayerActivity extends Activity {
         backgroundBtn = findViewById(R.id.btn_background);
         seekRow = findViewById(R.id.seek_row);
         seekFx = findViewById(R.id.seek_fx);
+        titlePill = findViewById(R.id.title_pill);
+        titleCamIcon = findViewById(R.id.title_cam_icon);
+        titleChevron = findViewById(R.id.title_chevron);
+        centreGlow = findViewById(R.id.centre_glow);
+        repeatBtn = findViewById(R.id.btn_repeat);
 
         scaleDetector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -443,6 +572,16 @@ public class PlayerActivity extends Activity {
         ImageButton moreBtn = findViewById(R.id.btn_more);
         moreBtn.setOnClickListener(v -> showOverflow(moreBtn));
         unlockBtn.setOnClickListener(v -> unlockControls());
+        // Title pill (3.0): tapping it opens Media info — the same
+        // panel as the sheet row and the overflow item.
+        titlePill.setOnClickListener(v -> showMediaInfo());
+        // Repeat (3.0): surfaced from the overflow menu; one shared
+        // cycle action, the icon reflects the state.
+        repeatBtn.setOnClickListener(v -> cycleRepeat());
+        // Speed pill chevron (3.0): "1.0× ⌄", tinted with the text.
+        speedBtn.setCompoundDrawablesWithIntrinsicBounds(null, null,
+                getDrawable(R.drawable.ic_chevron_down), null);
+        speedBtn.setCompoundDrawablePadding(dp(4));
         applyPlayerPanelSettings();
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -516,7 +655,7 @@ public class PlayerActivity extends Activity {
         videoView.setOnCompletionListener(mp -> onPlaybackCompleted());
         videoView.setOnErrorListener((mp, what, extra) -> {
             if (!locked) {
-                overlay.setVisibility(View.VISIBLE);
+                fadeInControls();
             }
             return false;
         });
@@ -581,7 +720,7 @@ public class PlayerActivity extends Activity {
         restorePerVideoMemory();
         videoView.setVideoURI(Uri.parse(qUris.get(index)));
         if (!locked) {
-            overlay.setVisibility(View.VISIBLE);
+            fadeInControls();
         }
         scheduleHide();
     }
@@ -679,7 +818,7 @@ public class PlayerActivity extends Activity {
         if (locked) {
             showUnlockBriefly();
         } else {
-            overlay.setVisibility(View.VISIBLE);
+            fadeInControls();
             handler.removeCallbacks(hideRunnable);
         }
     }
@@ -888,7 +1027,7 @@ public class PlayerActivity extends Activity {
                         handler.postDelayed(() -> {
                             if (!locked && prepared && videoView != null
                                     && videoView.isPlaying()) {
-                                overlay.setVisibility(View.GONE);
+                                fadeOutControls();
                             }
                         }, 500);
                     } else if (!locked) {
@@ -1138,7 +1277,7 @@ public class PlayerActivity extends Activity {
         if (!AppSettings.playerBool(this,
                 AppSettings.PS_SHOW_SEEKBAR_SEEKING)) return;
         if (overlay.getVisibility() != View.VISIBLE) {
-            overlay.setVisibility(View.VISIBLE);
+            fadeInControls();
             handler.removeCallbacks(hideRunnable);
             tempSeekReveal = true;
         }
@@ -1224,7 +1363,7 @@ public class PlayerActivity extends Activity {
     private void lockControls() {
         locked = true;
         handler.removeCallbacks(hideRunnable);
-        overlay.setVisibility(View.GONE);
+        fadeOutControls();
         showUnlockBriefly();
         scheduleHide();
     }
@@ -1233,7 +1372,7 @@ public class PlayerActivity extends Activity {
         locked = false;
         unlockBtn.setVisibility(View.GONE);
         handler.removeCallbacks(hideUnlockRunnable);
-        overlay.setVisibility(View.VISIBLE);
+        fadeInControls();
         scheduleHide();
     }
 
@@ -1335,7 +1474,7 @@ public class PlayerActivity extends Activity {
                     // Extreme aspect ratios are rejected; PiP still works without one.
                 }
             }
-            overlay.setVisibility(View.GONE);
+            hideControlsNow();
             enterPictureInPictureMode(builder.build());
         } catch (Exception e) {
             Toast.makeText(this, "Picture-in-picture is not available",
@@ -1349,7 +1488,7 @@ public class PlayerActivity extends Activity {
                                               Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (isInPictureInPictureMode) {
-            overlay.setVisibility(View.GONE);
+            hideControlsNow();
             gesturePill.setVisibility(View.GONE);
             seekIndicator.setVisibility(View.GONE);
             dtIndicator.setVisibility(View.GONE);
@@ -1930,7 +2069,9 @@ public class PlayerActivity extends Activity {
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) subtitleText.getLayoutParams();
         float d = getResources().getDisplayMetrics().density;
-        int base = Math.round(96f * d);
+        // 3.0: the bottom block is slimmer (one button row + the
+        // seek row); 116dp clears it with a small gap.
+        int base = Math.round(116f * d);
         int h = videoContainer != null ? videoContainer.getHeight() : 0;
         if (h <= 0) {
             // Not laid out yet: keep the base margin; onCreate's
@@ -2376,6 +2517,7 @@ public class PlayerActivity extends Activity {
             seekRow.setBackgroundResource(light
                     ? R.drawable.seekbar_glass_bg_light
                     : R.drawable.seekbar_glass_bg);
+            applyGlass(seekRow, light);
             seekRow.setPadding(dp(10), dp(4), dp(10), dp(4));
         } else {
             seekRow.setBackground(null);
@@ -2384,25 +2526,50 @@ public class PlayerActivity extends Activity {
         seekBar.setProgressDrawable(getDrawable(AppSettings.playerBool(this,
                 AppSettings.PS_WHITE_PROGRESS)
                 ? R.drawable.seek_progress_white : R.drawable.seek_progress));
+        styleSeekThumb();
 
-        int btnBg = light ? R.drawable.player_btn_glass_light : R.drawable.circle_bg;
-        int[] buttonIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
-                R.id.btn_background, R.id.btn_more, R.id.btn_lock,
-                R.id.btn_aspect, R.id.btn_pip, R.id.btn_rotate,
-                R.id.btn_prev, R.id.btn_rew, R.id.btn_play_pause,
-                R.id.btn_ff, R.id.btn_next, R.id.btn_play_center,
+        // Glass discs (3.0): the top toolbar and the lock wear the
+        // small inset disc (~40dp visual inside a 48dp touch
+        // target); the centre cluster and the bottom-right circles
+        // wear the full disc. Every background then goes through
+        // applyGlass, so the Glass intensity setting scales the
+        // fill/stroke alphas of the whole set at once.
+        int smallBg = light ? R.drawable.glass_circle_sm_light
+                : R.drawable.glass_circle_sm;
+        int fullBg = light ? R.drawable.player_btn_glass_light
+                : R.drawable.circle_bg;
+        int[] smallIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
+                R.id.btn_pip, R.id.btn_more, R.id.btn_lock};
+        int[] fullIds = {R.id.btn_aspect, R.id.btn_rotate,
+                R.id.btn_background, R.id.btn_repeat, R.id.btn_prev,
+                R.id.btn_rew, R.id.btn_ff, R.id.btn_next,
                 R.id.btn_unlock};
-        for (int id : buttonIds) {
+        for (int id : smallIds) {
             View b = findViewById(id);
-            if (b != null) b.setBackgroundResource(btnBg);
+            if (b != null) {
+                b.setBackgroundResource(smallBg);
+                applyGlass(b, light);
+            }
+        }
+        for (int id : fullIds) {
+            View b = findViewById(id);
+            if (b != null) {
+                b.setBackgroundResource(fullBg);
+                applyGlass(b, light);
+            }
         }
         int pillBg = light ? R.drawable.player_title_pill_light
                 : R.drawable.player_title_pill;
-        playerTitle.setBackgroundResource(pillBg);
+        titlePill.setBackgroundResource(pillBg);
+        applyGlass(titlePill, light);
         speedBtn.setBackgroundResource(pillBg);
+        applyGlass(speedBtn, light);
+        styleCentrePlay(light);
 
         // Icon tint: accent when controls match the theme, dark ink
-        // on the light skin, plain white otherwise.
+        // on the light skin, plain white otherwise. (The repeat
+        // button tints itself in updateRepeatButton — its colour
+        // also encodes the repeat state.)
         int tint;
         if (AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)) {
             tint = accentColorValue();
@@ -2412,7 +2579,12 @@ public class PlayerActivity extends Activity {
             tint = 0xFFFFFFFF;
         }
         ColorStateList tintList = ColorStateList.valueOf(tint);
-        for (int id : buttonIds) {
+        int[] tintIds = {R.id.btn_back, R.id.btn_audio, R.id.btn_subs,
+                R.id.btn_pip, R.id.btn_more, R.id.btn_lock,
+                R.id.btn_aspect, R.id.btn_rotate, R.id.btn_background,
+                R.id.btn_prev, R.id.btn_rew, R.id.btn_ff,
+                R.id.btn_next, R.id.btn_play_center, R.id.btn_unlock};
+        for (int id : tintIds) {
             View b = findViewById(id);
             if (b instanceof ImageButton) {
                 ((ImageButton) b).setImageTintList(tintList);
@@ -2422,10 +2594,18 @@ public class PlayerActivity extends Activity {
 
         int ink = light ? 0xFF14282C : 0xFFFFFFFF;
         playerTitle.setTextColor(ink);
+        titleCamIcon.setImageTintList(ColorStateList.valueOf(ink));
+        titleChevron.setImageTintList(ColorStateList.valueOf(ink));
         timeCurrent.setTextColor(ink);
         timeTotal.setTextColor(ink);
-        speedBtn.setTextColor(AppSettings.playerBool(this,
-                AppSettings.PS_MATCH_THEME) ? tint : ink);
+        int speedInk = AppSettings.playerBool(this,
+                AppSettings.PS_MATCH_THEME) ? tint : ink;
+        speedBtn.setTextColor(speedInk);
+        Drawable chev = speedBtn.getCompoundDrawables()[2];
+        if (chev != null) {
+            chev.mutate().setTintList(ColorStateList.valueOf(speedInk));
+        }
+        updateRepeatButton();
         int indBg = light ? R.drawable.seek_indicator_bg_light
                 : R.drawable.seek_indicator_bg;
         seekIndicator.setBackgroundResource(indBg);
@@ -2435,6 +2615,150 @@ public class PlayerActivity extends Activity {
         boostBadge.setBackgroundResource(indBg);
         boostBadge.setTextColor(ink);
         updateScreenOnFlag();
+    }
+
+    // ------------------------------------------------------------------
+    // Glass recipe (3.0): one translucent fill + one hairline
+    // stroke for every floating control. The Glass intensity
+    // setting (Aesthetics tab) picks the alpha pair; Medium is
+    // exactly the 2.9 look. Backgrounds are mutated before
+    // recolouring — the XML drawables are shared resources, and
+    // other screens (Shorts uses circle_bg too) keep the stock
+    // colours.
+    // ------------------------------------------------------------------
+
+    private static int glassFillColor(boolean light, int intensity) {
+        int[] dark = {0x38000000, 0x59000000, 0x80000000};
+        int[] lightT = {0x40FFFFFF, 0x66FFFFFF, 0x8CFFFFFF};
+        return (light ? lightT : dark)[intensity];
+    }
+
+    private static int glassStrokeColor(boolean light, int intensity) {
+        int[] dark = {0x2BFFFFFF, 0x40FFFFFF, 0x59FFFFFF};
+        int[] lightT = {0x24000000, 0x33000000, 0x4D000000};
+        return (light ? lightT : dark)[intensity];
+    }
+
+    private void applyGlass(View v, boolean light) {
+        if (v == null) return;
+        Drawable d = v.getBackground();
+        if (d == null) return;
+        d = d.mutate();
+        GradientDrawable g = unwrapGradient(d);
+        if (g != null) {
+            int inten = AppSettings.glassIntensity(this);
+            g.setColor(glassFillColor(light, inten));
+            g.setStroke(dp(1), glassStrokeColor(light, inten));
+        }
+        v.setBackground(d);
+    }
+
+    private static GradientDrawable unwrapGradient(Drawable d) {
+        if (d instanceof GradientDrawable) return (GradientDrawable) d;
+        if (d instanceof InsetDrawable) {
+            Drawable inner = ((InsetDrawable) d).getDrawable();
+            if (inner instanceof GradientDrawable) {
+                return (GradientDrawable) inner;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Centre play button (3.0): the fill layer follows the glass
+     * recipe, the ring layer and the halo behind the button follow
+     * the accent colour. The pulse itself lives in startGlow().
+     */
+    private void styleCentrePlay(boolean light) {
+        if (playCenterBtn == null) return;
+        playCenterBtn.setBackgroundResource(R.drawable.centre_play_bg);
+        Drawable d = playCenterBtn.getBackground();
+        if (d != null) {
+            d = d.mutate();
+            if (d instanceof LayerDrawable) {
+                LayerDrawable ld = (LayerDrawable) d;
+                Drawable fill = ld.findDrawableByLayerId(R.id.centre_fill);
+                if (fill instanceof GradientDrawable) {
+                    ((GradientDrawable) fill).setColor(glassFillColor(
+                            light, AppSettings.glassIntensity(this)));
+                }
+                Drawable ring = ld.findDrawableByLayerId(R.id.centre_ring);
+                if (ring instanceof GradientDrawable) {
+                    ((GradientDrawable) ring).setStroke(
+                            dp(2), accentColorValue());
+                }
+            }
+            playCenterBtn.setBackground(d);
+        }
+        if (centreGlow != null) {
+            Drawable gd = centreGlow.getBackground();
+            if (gd != null) {
+                gd = gd.mutate();
+                if (gd instanceof GradientDrawable) {
+                    int acc = accentColorValue();
+                    ((GradientDrawable) gd).setColors(new int[]{
+                            Color.argb(0x59, Color.red(acc),
+                                    Color.green(acc), Color.blue(acc)),
+                            Color.argb(0x00, Color.red(acc),
+                                    Color.green(acc), Color.blue(acc))});
+                }
+                centreGlow.setBackground(gd);
+            }
+        }
+    }
+
+    /** Seek thumb (3.0): the halo and core follow the accent. */
+    private void styleSeekThumb() {
+        if (seekBar == null) return;
+        Drawable t = seekBar.getThumb();
+        if (t == null) return;
+        t = t.mutate();
+        if (t instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) t;
+            int acc = accentColorValue();
+            Drawable halo = ld.findDrawableByLayerId(R.id.thumb_halo);
+            if (halo instanceof GradientDrawable) {
+                ((GradientDrawable) halo).setColor(Color.argb(0x59,
+                        Color.red(acc), Color.green(acc), Color.blue(acc)));
+            }
+            Drawable core = ld.findDrawableByLayerId(R.id.thumb_core);
+            if (core instanceof GradientDrawable) {
+                ((GradientDrawable) core).setColor(acc);
+            }
+        }
+        seekBar.setThumb(t);
+    }
+
+    /**
+     * Repeat (3.0): one cycle action shared by the surfaced
+     * bottom-row button and the overflow menu item. The button's
+     * icon and tint always reflect the state — dim glyph when off,
+     * full glyph for Repeat All, the "1" glyph for Repeat One.
+     */
+    private void cycleRepeat() {
+        repeatMode = (repeatMode + 1) % REPEAT_NAMES.length;
+        updateRepeatButton();
+        Toast.makeText(this, "Repeat: " + REPEAT_NAMES[repeatMode],
+                Toast.LENGTH_SHORT).show();
+        scheduleHide();
+    }
+
+    private void updateRepeatButton() {
+        if (repeatBtn == null) return;
+        repeatBtn.setImageResource(repeatMode == REPEAT_ONE
+                ? R.drawable.ic_repeat_one : R.drawable.ic_repeat);
+        boolean light = playerLightControls();
+        int tint;
+        if (repeatMode == REPEAT_OFF) {
+            tint = light ? 0x8A14282C : 0x8AFFFFFF;
+        } else if (AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)) {
+            tint = accentColorValue();
+        } else {
+            tint = light ? 0xFF14282C : 0xFFFFFFFF;
+        }
+        repeatBtn.setImageTintList(ColorStateList.valueOf(tint));
+        repeatBtn.setContentDescription(
+                "Repeat: " + REPEAT_NAMES[repeatMode]);
     }
 
     // ------------------------------------------------------------------
@@ -2461,6 +2785,35 @@ public class PlayerActivity extends Activity {
     private final ImageView[] sheetTabIcons = new ImageView[4];
     private final View[] sheetTabUnderlines = new View[4];
 
+    /**
+     * The sheet joins the glass system (3.0): its fill is nearly
+     * opaque by design (text must stay readable), and the Glass
+     * intensity setting scales its fill/stroke alphas around that
+     * base — Soft is the most translucent, Strong fully opaque.
+     */
+    private void styleSheetGlass(View root) {
+        Drawable d = root.getBackground();
+        if (d == null) return;
+        d = d.mutate();
+        if (d instanceof GradientDrawable) {
+            GradientDrawable g = (GradientDrawable) d;
+            int inten = AppSettings.glassIntensity(this);
+            int fillA = (sheetLight
+                    ? new int[]{0xE0, 0xFA, 0xFF}
+                    : new int[]{0xD9, 0xF2, 0xFF})[inten];
+            int strokeA = (sheetLight
+                    ? new int[]{0x1A, 0x26, 0x40}
+                    : new int[]{0x26, 0x38, 0x59})[inten];
+            int fillRgb = sheetLight ? 0xFFFFFF : 0x1C2B30;
+            int strokeRgb = sheetLight ? 0x000000 : 0xFFFFFF;
+            g.setColor(Color.argb(fillA, Color.red(fillRgb),
+                    Color.green(fillRgb), Color.blue(fillRgb)));
+            g.setStroke(dp(1), Color.argb(strokeA, Color.red(strokeRgb),
+                    Color.green(strokeRgb), Color.blue(strokeRgb)));
+        }
+        root.setBackground(d);
+    }
+
     private void showPlayerSettingsSheet() {
         handler.removeCallbacks(hideRunnable);
         sheetLight = playerLightControls();
@@ -2471,6 +2824,7 @@ public class PlayerActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(sheetLight
                 ? R.drawable.player_sheet_bg_light : R.drawable.player_sheet_bg);
+        styleSheetGlass(root);
         root.setPadding(dp(20), dp(10), dp(20), dp(14));
 
         // Drag handle (dragging it down dismisses the sheet).
@@ -2556,6 +2910,18 @@ public class PlayerActivity extends Activity {
             w.setGravity(Gravity.BOTTOM);
             w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
                     Color.TRANSPARENT));
+            // Real backdrop blur (3.0): on Android 12+ the sheet's
+            // window blurs the video behind it. This is the one
+            // place framework APIs can honestly blur — the floating
+            // controls sit over a SurfaceView inside our own window,
+            // where no backdrop blur exists. Devices with
+            // cross-window blur disabled simply keep the fake glass.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                WindowManager.LayoutParams lp = w.getAttributes();
+                lp.setBlurBehindRadius(dp(24));
+                w.setAttributes(lp);
+            }
         }
         sheetDialog = dialog;
         selectSheetTab(sheetTab);
@@ -2674,6 +3040,72 @@ public class PlayerActivity extends Activity {
                 }, true);
     }
 
+    /**
+     * A sheet row with a segmented choice (3.0, used by the Glass
+     * intensity setting): one pill per option, the current choice
+     * filled with the accent colour.
+     */
+    private void addChoiceRow(String title, String subtitle,
+                              String[] options, int current,
+                              java.util.function.IntConsumer onPick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(sheetInk);
+        t.setTextSize(15);
+        row.addView(t);
+        if (subtitle != null) {
+            TextView s = new TextView(this);
+            s.setText(subtitle);
+            s.setTextColor(sheetSub);
+            s.setTextSize(12.5f);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = dp(2);
+            row.addView(s, sLp);
+        }
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        chipsLp.topMargin = dp(10);
+        row.addView(chips, chipsLp);
+        for (int i = 0; i < options.length; i++) {
+            final int idx = i;
+            boolean selected = i == current;
+            TextView chip = new TextView(this);
+            chip.setText(options[i]);
+            chip.setGravity(Gravity.CENTER);
+            chip.setTextSize(13);
+            chip.setPadding(0, dp(8), 0, dp(8));
+            android.graphics.drawable.GradientDrawable bg =
+                    new android.graphics.drawable.GradientDrawable();
+            bg.setCornerRadius(dp(16));
+            if (selected) {
+                bg.setColor(accentColorValue());
+                chip.setTextColor(0xFFFFFFFF);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+            } else {
+                bg.setColor(Color.TRANSPARENT);
+                bg.setStroke(dp(1), sheetSub);
+                chip.setTextColor(sheetSub);
+            }
+            chip.setBackground(bg);
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> onPick.accept(idx));
+            LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) chipLp.setMarginStart(dp(8));
+            chips.addView(chip, chipLp);
+        }
+        sheetRows.addView(row);
+        addSheetDivider();
+    }
+
     private void addActionRow(int iconRes, String title, String value,
                               final Runnable action) {
         LinearLayout row = new LinearLayout(this);
@@ -2781,7 +3213,7 @@ public class PlayerActivity extends Activity {
                 "Show the queue previous and next buttons in the player",
                 AppSettings.PS_SHOW_PREV_NEXT);
         addPsRow("Show background-play button",
-                "Show the background-play button in the player's top bar",
+                "Show the background-play button in the player's bottom row",
                 AppSettings.PS_SHOW_BACKGROUND);
         addActionRow(R.drawable.ic_sleep, "Sleep timer",
                 sleepMinutes > 0 ? sleepMinutes + " min" : "Off",
@@ -2888,6 +3320,20 @@ public class PlayerActivity extends Activity {
                         showPlayerSettingsSheet();
                     }
                 }, true);
+        addChoiceRow("Glass intensity",
+                "How strong the glass look of the player controls and this sheet is",
+                AppSettings.GLASS_LABELS,
+                AppSettings.glassIntensity(this),
+                idx -> {
+                    AppSettings.setGlassIntensity(this, idx);
+                    applyPlayerPanelSettings();
+                    // The sheet's own background follows the same
+                    // setting: re-skin it like the dark-mode row.
+                    if (sheetDialog != null) {
+                        sheetDialog.dismiss();
+                        showPlayerSettingsSheet();
+                    }
+                });
     }
 
     // ------------------------------------------------------------------
@@ -3146,10 +3592,7 @@ public class PlayerActivity extends Activity {
                     showSleepDialog();
                     return true;
                 case 5:
-                    repeatMode = (repeatMode + 1) % REPEAT_NAMES.length;
-                    Toast.makeText(this, "Repeat: " + REPEAT_NAMES[repeatMode],
-                            Toast.LENGTH_SHORT).show();
-                    scheduleHide();
+                    cycleRepeat();
                     return true;
                 case 6:
                     shuffle = !shuffle;
@@ -3288,6 +3731,11 @@ public class PlayerActivity extends Activity {
     protected void onResume() {
         super.onResume();
         internalNav = false;
+        // Centre glow (3.0): resume the pulse if the controls are up.
+        if (overlay != null && overlay.getVisibility() == View.VISIBLE
+                && !locked) {
+            startGlow();
+        }
         if (!bgHandedOff) return;
         bgHandedOff = false;
         if (!PlaybackService.isActive()) {
@@ -3461,7 +3909,7 @@ public class PlayerActivity extends Activity {
         if (videoView.isPlaying()) {
             videoView.pause();
             savePosition();
-            overlay.setVisibility(View.VISIBLE);
+            fadeInControls();
             handler.removeCallbacks(hideRunnable);
         } else {
             if (completed) {
@@ -3567,10 +4015,10 @@ public class PlayerActivity extends Activity {
 
     private void toggleOverlay() {
         if (overlay.getVisibility() == View.VISIBLE) {
-            overlay.setVisibility(View.GONE);
+            fadeOutControls();
             handler.removeCallbacks(hideRunnable);
         } else {
-            overlay.setVisibility(View.VISIBLE);
+            fadeInControls();
             scheduleHide();
         }
     }
@@ -3611,6 +4059,7 @@ public class PlayerActivity extends Activity {
         // first performs the auto-handoff (2.6); the pause below
         // then silences this VideoView so the audio never doubles.
         tryAutoHandoff();
+        stopGlow();
         endBoost();
         savePosition();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
@@ -3627,6 +4076,8 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         savePosition();
+        stopGlow();
+        if (overlay != null) overlay.animate().cancel();
         handler.removeCallbacks(tickRunnable);
         handler.removeCallbacks(saveRunnable);
         handler.removeCallbacks(hideRunnable);

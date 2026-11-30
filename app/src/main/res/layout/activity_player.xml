@@ -28,7 +28,7 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginStart="28dp"
         android:layout_marginEnd="28dp"
-        android:layout_marginBottom="96dp"
+        android:layout_marginBottom="116dp"
         android:gravity="center"
         android:textColor="#FFFFFF"
         android:textSize="17sp"
@@ -151,109 +151,203 @@
         android:orientation="vertical">
 
         <!-- Top bar: no background panel (2.7) — controls float over
-             the video. 2.9 gives every button its own round glass
-             circle and the title a glass pill, like the reference
-             player; still no full-width bar. PlayerActivity swaps
-             these backgrounds for light variants when the controls
-             follow the Light app theme. -->
+             the video. 3.0: compact premium toolbar — every button is
+             a 48dp touch target wearing a ~40dp glass disc (inset
+             background); the filename lives in a glass pill with a
+             camcorder glyph and a chevron, and tapping the pill opens
+             Media info. Exactly four circles on the right: audio,
+             subtitles, PiP, menu. PlayerActivity swaps these
+             backgrounds for light variants when the controls follow
+             the Light app theme, and recolours the glass alphas for
+             the Glass intensity setting. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingTop="10dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="12dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="18dp">
 
             <ImageButton
                 android:id="@+id/btn_back"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="@drawable/circle_bg"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="@drawable/glass_circle_sm"
                 android:contentDescription="Back"
                 android:src="@android:drawable/ic_media_previous" />
 
-            <TextView
-                android:id="@+id/player_title"
+            <LinearLayout
+                android:id="@+id/title_pill"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/player_title_pill"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:paddingStart="14dp"
-                android:paddingTop="9dp"
-                android:paddingEnd="14dp"
-                android:paddingBottom="9dp"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="12dp"
+                android:paddingEnd="10dp">
+
+                <ImageView
+                    android:id="@+id/title_cam_icon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="Video"
+                    android:src="@drawable/ic_videocam" />
+
+                <TextView
+                    android:id="@+id/player_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:fadingEdge="horizontal"
+                    android:fadingEdgeLength="24dp"
+                    android:maxLines="1"
+                    android:requiresFadingEdge="horizontal"
+                    android:shadowColor="#CC000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="3"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:id="@+id/title_chevron"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="4dp"
+                    android:contentDescription="Media info"
+                    android:src="@drawable/ic_chevron_down" />
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/btn_audio"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
-                android:background="@drawable/circle_bg"
+                android:background="@drawable/glass_circle_sm"
                 android:contentDescription="Audio track"
                 android:src="@drawable/ic_audio_track" />
 
             <ImageButton
                 android:id="@+id/btn_subs"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
-                android:background="@drawable/circle_bg"
+                android:background="@drawable/glass_circle_sm"
                 android:contentDescription="Subtitles"
                 android:src="@drawable/ic_subtitle" />
 
             <ImageButton
-                android:id="@+id/btn_background"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:id="@+id/btn_pip"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
-                android:background="@drawable/circle_bg"
-                android:contentDescription="Play in background"
-                android:src="@drawable/ic_background_play" />
+                android:background="@drawable/glass_circle_sm"
+                android:contentDescription="Picture in picture"
+                android:src="@drawable/ic_pip" />
 
             <ImageButton
                 android:id="@+id/btn_more"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
-                android:background="@drawable/circle_bg"
+                android:background="@drawable/glass_circle_sm"
                 android:contentDescription="More options"
                 android:src="@drawable/ic_more" />
         </LinearLayout>
 
-        <!-- Middle area with the big centre play/pause button -->
+        <!-- Middle area: the centre control cluster (3.0) —
+             previous · rewind · LARGE play/pause · forward · next,
+             all glass circles, with a soft accent glow pulsing
+             behind the play button while the controls are up. -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
 
-            <ImageButton
-                android:id="@+id/btn_play_center"
-                android:layout_width="76dp"
-                android:layout_height="76dp"
+            <View
+                android:id="@+id/centre_glow"
+                android:layout_width="108dp"
+                android:layout_height="108dp"
                 android:layout_gravity="center"
-                android:background="@drawable/circle_bg"
-                android:contentDescription="Play or pause"
-                android:src="@android:drawable/ic_media_pause" />
+                android:background="@drawable/centre_glow"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_prev"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="@drawable/circle_bg"
+                    android:contentDescription="Previous video"
+                    android:src="@android:drawable/ic_media_previous" />
+
+                <ImageButton
+                    android:id="@+id/btn_rew"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/circle_bg"
+                    android:contentDescription="Back"
+                    android:src="@android:drawable/ic_media_rew" />
+
+                <ImageButton
+                    android:id="@+id/btn_play_center"
+                    android:layout_width="72dp"
+                    android:layout_height="72dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/centre_play_bg"
+                    android:contentDescription="Play or pause"
+                    android:src="@android:drawable/ic_media_pause" />
+
+                <ImageButton
+                    android:id="@+id/btn_ff"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/circle_bg"
+                    android:contentDescription="Forward"
+                    android:src="@android:drawable/ic_media_ff" />
+
+                <ImageButton
+                    android:id="@+id/btn_next"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/circle_bg"
+                    android:contentDescription="Next video"
+                    android:src="@android:drawable/ic_media_next" />
+            </LinearLayout>
         </FrameLayout>
 
         <!-- Bottom controls: no background panel (2.7) — buttons,
              seek bar and time labels float directly over the video;
-             the text elements carry a soft shadow for readability. -->
+             the text elements carry a soft shadow for readability.
+             3.0: one slim row — lock (small disc), aspect and the
+             speed pill on the left; background play, repeat and
+             rotate on the right. The transport buttons moved to the
+             centre cluster above. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingStart="10dp"
+            android:paddingStart="12dp"
             android:paddingTop="18dp"
-            android:paddingEnd="10dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="10dp">
 
             <!-- Button row -->
@@ -265,17 +359,17 @@
 
                 <ImageButton
                     android:id="@+id/btn_lock"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:background="@drawable/circle_bg"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/glass_circle_sm"
                     android:contentDescription="Lock controls"
                     android:src="@drawable/ic_lock" />
 
                 <ImageButton
                     android:id="@+id/btn_aspect"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/circle_bg"
                     android:contentDescription="Aspect ratio"
                     android:src="@drawable/ic_aspect" />
@@ -283,13 +377,12 @@
                 <TextView
                     android:id="@+id/btn_speed"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/player_title_pill"
-                    android:paddingStart="12dp"
-                    android:paddingTop="8dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="8dp"
+                    android:gravity="center"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="10dp"
                     android:text="1.0×"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -301,73 +394,30 @@
                     android:layout_weight="1" />
 
                 <ImageButton
-                    android:id="@+id/btn_pip"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:id="@+id/btn_background"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="@drawable/circle_bg"
-                    android:contentDescription="Picture in picture"
-                    android:src="@drawable/ic_pip" />
+                    android:contentDescription="Play in background"
+                    android:src="@drawable/ic_background_play" />
+
+                <ImageButton
+                    android:id="@+id/btn_repeat"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/circle_bg"
+                    android:contentDescription="Repeat: Off"
+                    android:src="@drawable/ic_repeat" />
 
                 <ImageButton
                     android:id="@+id/btn_rotate"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="4dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
                     android:background="@drawable/circle_bg"
                     android:contentDescription="Rotate / fullscreen"
                     android:src="@android:drawable/ic_menu_rotate" />
-            </LinearLayout>
-
-            <!-- Transport row -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/btn_prev"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="@drawable/circle_bg"
-                    android:contentDescription="Previous video"
-                    android:src="@android:drawable/ic_media_previous" />
-
-                <ImageButton
-                    android:id="@+id/btn_rew"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/circle_bg"
-                    android:contentDescription="Back"
-                    android:src="@android:drawable/ic_media_rew" />
-
-                <ImageButton
-                    android:id="@+id/btn_play_pause"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/circle_bg"
-                    android:contentDescription="Play or pause"
-                    android:src="@android:drawable/ic_media_pause" />
-
-                <ImageButton
-                    android:id="@+id/btn_ff"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/circle_bg"
-                    android:contentDescription="Forward"
-                    android:src="@android:drawable/ic_media_ff" />
-
-                <ImageButton
-                    android:id="@+id/btn_next"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/circle_bg"
-                    android:contentDescription="Next video"
-                    android:src="@android:drawable/ic_media_next" />
             </LinearLayout>
 
             <!-- Seek bar row (2.9: id so the "Glass seekbar

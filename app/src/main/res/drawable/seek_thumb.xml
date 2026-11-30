@@ -1,6 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Small round seek thumb. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <size android:width="14dp" android:height="14dp" />
-    <solid android:color="#FFFFFF" />
-</shape>
+<!-- Seek thumb (3.0): a glowing accent dot — a soft accent halo
+     (layer thumb_halo) around a solid accent core (layer
+     thumb_core). PlayerActivity recolours both layers at runtime
+     to the user's accent colour; the XML colours are placeholders. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/thumb_halo">
+        <shape android:shape="oval">
+            <size android:width="24dp" android:height="24dp" />
+            <solid android:color="#599D6BF5" />
+        </shape>
+    </item>
+    <item
+        android:id="@+id/thumb_core"
+        android:left="5dp"
+        android:top="5dp"
+        android:right="5dp"
+        android:bottom="5dp">
+        <shape android:shape="oval">
+            <solid android:color="#9D6BF5" />
+        </shape>
+    </item>
+</layer-list>

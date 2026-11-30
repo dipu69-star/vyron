@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Slim 3dp seek track: translucent white groove, accent progress
+<!-- Slim 2dp seek track: translucent white groove, accent progress
      (the accent follows Settings → Accent color via ?attr/vyronAccent). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@android:id/background"
-        android:height="3dp"
+        android:height="2dp"
         android:gravity="center_vertical">
         <shape android:shape="rectangle">
             <corners android:radius="2dp" />
@@ -13,7 +13,7 @@
     </item>
     <item
         android:id="@android:id/secondaryProgress"
-        android:height="3dp"
+        android:height="2dp"
         android:gravity="center_vertical">
         <shape android:shape="rectangle">
             <corners android:radius="2dp" />
@@ -22,7 +22,7 @@
     </item>
     <item
         android:id="@android:id/progress"
-        android:height="3dp"
+        android:height="2dp"
         android:gravity="center_vertical">
         <clip>
             <shape android:shape="rectangle">

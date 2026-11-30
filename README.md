@@ -5,9 +5,10 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.9 (versionCode 13) — the player upgrade: round
-  glass buttons, an in-player settings sheet (Controls / Gestures /
-  Interaction / Aesthetics) and a circular double-tap seek overlay
+- **Version:** 3.0 (versionCode 14) — the premium glassmorphism
+  redesign of the player interface: compact glass toolbar, a
+  centre control cluster with an accent-glowing play button, a
+  slim bottom row, fading controls and a Glass intensity setting
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -414,6 +415,58 @@ behaviour; there are no decorative toggles.
   reference's "Hide player OSD text" row is likewise absent:
   VYRON has no mpv OSD text to hide.
 
+## What's in 3.0 (premium glassmorphism player redesign)
+
+A look-and-layout release: the playback engine, every feature and
+every 2.9 switch are exactly as before — only the player's
+interface was redesigned, following Md's concept mockup.
+
+- **Compact top toolbar** — every button is a 48dp touch target
+  wearing a ~40dp glass disc. The filename sits in a **glass
+  pill** with a camcorder glyph and a chevron; long names fade
+  out at the edge (fading-edge truncation) instead of ending in
+  a hard "…". **Tapping the pill opens Media info.** Exactly
+  four circles on the right: audio track, subtitles, **PiP**
+  (moved up from the bottom row) and the ⋮ menu.
+- **Centre control cluster** — previous · rewind · **large
+  play/pause** · forward · next, all dark glass circles. The
+  play button carries an **accent-coloured glowing ring** with
+  a soft halo behind it that gently pulses while the controls
+  are visible (and stops the moment they hide). The transport
+  row that used to sit at the bottom is gone — these buttons
+  live only here, and the Controls-tab "Show previous/next
+  buttons" switch gates them in their new home.
+- **Slim bottom row** — a smaller lock disc, the aspect-ratio
+  button and the **speed pill** ("1.0× ⌄") on the left;
+  **background play** (moved from the top bar, same Controls-tab
+  gate) and a surfaced **repeat button** (icon reflects
+  Off / All / One; same cycle action as the menu item) plus
+  rotate on the right.
+- **Slimmer seekbar** — a 2dp track, time labels inline at both
+  ends, and the thumb is now a **glowing accent dot**. The
+  progress and thumb follow the accent colour, and the
+  **factory-default accent is now Purple** (the mockup's
+  violet); Blue and Cyan remain in Settings, and anyone who
+  already picked a colour keeps theirs.
+- **One glass recipe everywhere** — translucent fill + 1dp
+  hairline stroke + rounded shapes for every circle, pill and
+  the settings sheet, in dark and light skins. The Aesthetics
+  tab gains **Glass intensity (Soft / Medium / Strong)**, which
+  scales the fill and stroke alphas of the whole set; Medium is
+  the 2.9 look. It is stored with the other player settings and
+  included in backup export/import (older backups import fine).
+- **Motion** — the controls now **fade in/out (~180ms)** instead
+  of flipping visibility; auto-hide timing is unchanged.
+- **An honest note on blur** — true backdrop blur needs the
+  window compositor. The in-player **settings sheet is a Dialog
+  window, so on Android 12+ it gets a real blur-behind** (radius
+  24) over the video. The floating controls, however, are views
+  inside the player's own window, drawn over a SurfaceView —
+  framework APIs offer no way to blur what is behind them, so
+  there the premium glass look is layered translucency, exactly
+  as in 2.9, now with the intensity control above. Nothing in
+  the UI claims otherwise.
+
 ## Phase status (honest) — final
 
 All six phases are complete and shipped: 2.0 (architecture, five
@@ -448,8 +501,8 @@ any third-party library:
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.9 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 — same package, same
+sources" for your browser/file manager when Android asks). 3.0 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5).
 

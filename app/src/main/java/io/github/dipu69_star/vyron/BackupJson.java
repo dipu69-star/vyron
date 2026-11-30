@@ -79,6 +79,10 @@ public final class BackupJson {
                 : AppSettings.PS_DEFAULTS.entrySet()) {
             player.put(e.getKey(), AppSettings.playerBool(context, e.getKey()));
         }
+        // Glass intensity (3.0) is an int, so it rides along
+        // explicitly under its pref name.
+        player.put(AppSettings.KEY_GLASS_INTENSITY,
+                AppSettings.glassIntensity(context));
         settings.put("player", player);
         settings.put("subOffsetPct", AppSettings.subOffsetPct(context));
         // Deliberately NOT included: the subtitle font name (the font
@@ -330,6 +334,13 @@ public final class BackupJson {
                     AppSettings.setPlayerBool(context, key,
                             player.optBoolean(key));
                 }
+            }
+            // Glass intensity (3.0); absent in older backups, which
+            // simply keep the current/default value.
+            if (player.has(AppSettings.KEY_GLASS_INTENSITY)) {
+                AppSettings.setGlassIntensity(context,
+                        player.optInt(AppSettings.KEY_GLASS_INTENSITY,
+                                AppSettings.GLASS_MEDIUM));
             }
         }
         if (s.has("subOffsetPct")) {

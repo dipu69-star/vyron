@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Centre play button (3.0): a glass disc (layer centre_fill)
+     wrapped in an accent-coloured ring (layer centre_ring).
+     PlayerActivity recolours both layers at runtime — the fill
+     follows the Glass intensity recipe, the ring follows the
+     user's accent colour — so one drawable serves every skin. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/centre_fill">
+        <shape android:shape="oval">
+            <solid android:color="#59000000" />
+        </shape>
+    </item>
+    <item android:id="@+id/centre_ring">
+        <shape android:shape="oval">
+            <solid android:color="#00000000" />
+            <stroke android:width="2dp" android:color="#9D6BF5" />
+        </shape>
+    </item>
+</layer-list>

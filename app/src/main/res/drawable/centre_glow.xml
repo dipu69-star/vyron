@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Soft halo behind the centre play button (3.0): a radial
+     gradient disc in the accent colour, fading to transparent.
+     PlayerActivity recolours the gradient at runtime to the user's
+     accent and pulses this view's alpha/scale while the controls
+     are visible. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <gradient
+        android:type="radial"
+        android:gradientRadius="54dp"
+        android:startColor="#599D6BF5"
+        android:endColor="#009D6BF5" />
+</shape>

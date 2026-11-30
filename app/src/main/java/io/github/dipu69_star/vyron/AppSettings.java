@@ -134,9 +134,12 @@ public final class AppSettings {
     // ------------------------------------------------------------------
 
     public static String accent(Context c) {
-        String a = prefs(c).getString(KEY_ACCENT, ACCENT_CYAN);
-        if (ACCENT_PURPLE.equals(a) || ACCENT_BLUE.equals(a)) return a;
-        return ACCENT_CYAN;
+        // Factory default is Purple (3.0): the violet is VYRON's
+        // brand look. Only the untouched default changed — a colour
+        // the user actually picked is stored and always wins.
+        String a = prefs(c).getString(KEY_ACCENT, ACCENT_PURPLE);
+        if (ACCENT_BLUE.equals(a) || ACCENT_CYAN.equals(a)) return a;
+        return ACCENT_PURPLE;
     }
 
     public static void setAccent(Context c, String accent) {
@@ -541,6 +544,36 @@ public final class AppSettings {
 
     public static void setPlayerBool(Context c, String key, boolean on) {
         prefs(c).edit().putBoolean(key, on).apply();
+    }
+
+    // ------------------------------------------------------------------
+    // Glass intensity (3.0): how strong the glassmorphism of the
+    // player's floating controls looks — the fill opacity and the
+    // hairline-stroke alpha of every glass circle / pill / sheet in
+    // the player scale together. An int, not a PS_* boolean, so it
+    // lives outside PS_DEFAULTS; BackupJson carries it inside the
+    // "player" object under this same key name. This is the honest
+    // form of "adjustable blur": framework views cannot blur the
+    // video surface behind them (the settings sheet's Dialog window
+    // does get a real blur-behind on Android 12+).
+    // ------------------------------------------------------------------
+
+    public static final String KEY_GLASS_INTENSITY = "ps_glass_intensity";
+
+    public static final int GLASS_SOFT = 0;
+    public static final int GLASS_MEDIUM = 1;
+    public static final int GLASS_STRONG = 2;
+    public static final String[] GLASS_LABELS = {"Soft", "Medium", "Strong"};
+
+    /** The chosen glass intensity; Medium reproduces the 2.9 look. */
+    public static int glassIntensity(Context c) {
+        int v = prefs(c).getInt(KEY_GLASS_INTENSITY, GLASS_MEDIUM);
+        return v >= GLASS_SOFT && v <= GLASS_STRONG ? v : GLASS_MEDIUM;
+    }
+
+    public static void setGlassIntensity(Context c, int v) {
+        int clamped = Math.max(GLASS_SOFT, Math.min(GLASS_STRONG, v));
+        prefs(c).edit().putInt(KEY_GLASS_INTENSITY, clamped).apply();
     }
 
     // ------------------------------------------------------------------
