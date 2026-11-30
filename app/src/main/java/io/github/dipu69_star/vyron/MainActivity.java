@@ -3,18 +3,26 @@ package io.github.dipu69_star.vyron;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
@@ -25,12 +33,16 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.text.DateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -71,7 +83,19 @@ public class MainActivity extends Activity {
     private static final String SEC_RECENT = "Recently Added";
     private static final String SEC_MOST = "Most Played";
     private static final String SEC_FAVORITES = "Favorites";
+    private static final String SEC_SHORTS = "Shorts";
     private static final String SEC_ALL = "All Videos";
+
+    // File-operation consent / folder-picker request codes (2.1)
+    private static final int REQ_FILE_CONSENT = 1001;
+    private static final int REQ_TREE_COPY = 1002;
+    private static final int OP_NONE = 0;
+    private static final int OP_DELETE_ONE = 1;
+    private static final int OP_DELETE_QUEUE = 2;
+    private static final int OP_RENAME = 3;
+    private static final int RES_OK = 0;
+    private static final int RES_FAIL = 1;
+    private static final int RES_PENDING = 2;
 
     private VyronDb db;
 
@@ -94,6 +118,30 @@ public class MainActivity extends Activity {
     private ListView homeList;
     private TextView homeEmpty;
     private SectionAdapter homeAdapter;
+    private GridView homeGrid;
+    private GridAdapter homeGridAdapter;
+
+    // Library view options (2.1): one shared setting, two control rows
+    private View viewControls;
+    private TextView btnSort, btnOrder, btnView;
+    private TextView btnSortF, btnOrderF, btnViewF;
+
+    // Multi-select (2.1)
+    private View selectionBar;
+    private TextView selCount;
+    private Button btnSelMore;
+    private boolean selecting = false;
+    private final Set<String> selectedKeys = new HashSet<>();
+
+    // File operations (2.1)
+    private int pendingOp = OP_NONE;
+    private VideoItem pendingVideo;
+    private String pendingNewName;
+    private final ArrayDeque<VideoItem> deleteQueue = new ArrayDeque<>();
+    private int deleteDoneCount = 0;
+    private int deleteFailCount = 0;
+    private VideoItem copySource;
+    private ProgressDialog copyDialog;
 
     // Folders
     private ListView folderList;
@@ -102,6 +150,8 @@ public class MainActivity extends Activity {
     private TextView folderNameView;
     private ListView folderVideosList;
     private VideoAdapter folderVideosAdapter;
+    private GridView folderGrid;
+    private GridAdapter folderGridAdapter;
     private String openFolderPath = null;
 
     // Playlists
@@ -131,7 +181,7 @@ public class MainActivity extends Activity {
     private TextView urlEmpty;
 
     // Settings value labels
-    private TextView valTheme, valSpeed, valSeek, valAutoplay, valResume;
+    private TextView valTheme, valAccent, valSpeed, valSeek, valAutoplay, valResume;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -139,6 +189,8 @@ public class MainActivity extends Activity {
         setTheme(AppSettings.isLightTheme(this)
                 ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        // Accent overlay (2.1) must land before setContentView inflates.
+        getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         setContentView(R.layout.activity_main);
 
         db = new VyronDb(this);
@@ -169,6 +221,8 @@ public class MainActivity extends Activity {
         setupPlaylists();
         setupNetwork();
         setupSettings();
+        setupViewControls();
+        setupSelectionBar();
 
         findViewById(R.id.grant_button).setOnClickListener(v -> requestVideoPermission());
 
@@ -188,6 +242,7 @@ public class MainActivity extends Activity {
             refreshStates();
             rebuildHome();
             folderVideosAdapter.setStates(states);
+            folderGridAdapter.setStates(states);
             playlistVideosAdapter.setStates(states);
             refreshPlaylistList();
             if (openPlaylistId != Long.MIN_VALUE
@@ -206,6 +261,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (selecting) {
+            exitSelection();
+            return;
+        }
         if (pickerWrap.getVisibility() == View.VISIBLE) {
             closePicker();
             return;
@@ -248,12 +307,15 @@ public class MainActivity extends Activity {
             tabViews[i].setVisibility(i == tab ? View.VISIBLE : View.GONE);
             boolean selected = i == tab;
             navLabels[i].setTextColor(selected
-                    ? getColor(R.color.accent_teal)
+                    ? themeColor(R.attr.vyronAccent)
                     : themeColor(R.attr.vyronTextSecondary));
             navLabels[i].setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
         }
-        // Search belongs to Home only.
+        // Search and the view options belong to Home only.
         searchBox.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
+        if (viewControls != null) {
+            viewControls.setVisibility(tab == TAB_HOME ? View.VISIBLE : View.GONE);
+        }
         if (tab == TAB_PLAYLISTS) refreshPlaylistList();
         if (tab == TAB_NETWORK) refreshUrlHistory();
         if (tab == TAB_SETTINGS) refreshSettingsValues();
@@ -324,6 +386,20 @@ public class MainActivity extends Activity {
                 rebuildHome();
                 rebuildFolders();
                 refreshPlaylistList();
+                // After a file operation the open detail views must show
+                // the fresh library, not the pre-change one.
+                if (openFolderPath != null
+                        && folderDetail.getVisibility() == View.VISIBLE) {
+                    if (folderMap.containsKey(openFolderPath)) {
+                        applyFolderVideos();
+                    } else {
+                        closeFolderDetail();
+                    }
+                }
+                if (openPlaylistId != Long.MIN_VALUE
+                        && playlistDetail.getVisibility() == View.VISIBLE) {
+                    refreshPlaylistDetail();
+                }
             });
         }).start();
     }
@@ -406,6 +482,10 @@ public class MainActivity extends Activity {
         homeList.setAdapter(homeAdapter);
         styleList(homeList);
 
+        homeGrid = findViewById(R.id.home_grid);
+        homeGridAdapter = new GridAdapter(this);
+        homeGrid.setAdapter(homeGridAdapter);
+
         searchBox.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -418,35 +498,108 @@ public class MainActivity extends Activity {
         homeList.setOnItemClickListener((parent, view, position, id) -> {
             VideoItem v = homeAdapter.videoAt(position);
             if (v == null) return;
-            List<VideoItem> queue = homeAdapter.sectionVideos(homeAdapter.sectionAt(position));
-            playQueue(queue, queue.indexOf(v));
+            if (selecting) {
+                toggleSelected(v);
+                return;
+            }
+            String section = homeAdapter.sectionAt(position);
+            List<VideoItem> queue = homeAdapter.sectionVideos(section);
+            if (SEC_SHORTS.equals(section)) {
+                playShorts(queue, queue.indexOf(v));
+            } else {
+                playQueue(queue, queue.indexOf(v));
+            }
         });
         homeList.setOnItemLongClickListener((parent, view, position, id) -> {
             VideoItem v = homeAdapter.videoAt(position);
             if (v == null) return false;
-            List<VideoItem> queue = homeAdapter.sectionVideos(homeAdapter.sectionAt(position));
-            showVideoMenu(v, queue, null, null);
+            if (selecting) return true;
+            String section = homeAdapter.sectionAt(position);
+            if (SEC_ALL.equals(section)) {
+                // All Videos rows: long-press starts multi-select (2.1).
+                enterSelection(v);
+            } else {
+                List<VideoItem> queue = homeAdapter.sectionVideos(section);
+                showVideoMenu(v, queue, null, null);
+            }
+            return true;
+        });
+
+        homeGrid.setOnItemClickListener((parent, view, position, id) -> {
+            VideoItem v = homeGridAdapter.getItem(position);
+            if (selecting) {
+                toggleSelected(v);
+                return;
+            }
+            List<VideoItem> queue = homeGridAdapter.videos();
+            playQueue(queue, queue.indexOf(v));
+        });
+        homeGrid.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (!selecting) {
+                enterSelection(homeGridAdapter.getItem(position));
+            }
             return true;
         });
     }
 
+    /** Library videos after the current search filter (library order). */
+    private List<VideoItem> searchFiltered() {
+        if (searchQuery.isEmpty()) return new ArrayList<>(allVideos);
+        String q = searchQuery.toLowerCase(Locale.US);
+        List<VideoItem> out = new ArrayList<>();
+        for (VideoItem v : allVideos) {
+            if (v.title != null && v.title.toLowerCase(Locale.US).contains(q)) {
+                out.add(v);
+            }
+        }
+        return out;
+    }
+
+    /** A copy of {@code src} ordered by the persisted sort setting (2.1). */
+    private List<VideoItem> sortedCopy(List<VideoItem> src) {
+        List<VideoItem> out = new ArrayList<>(src);
+        Comparator<VideoItem> cmp;
+        switch (AppSettings.sortField(this)) {
+            case AppSettings.SORT_NAME:
+                cmp = Comparator.comparing(
+                        (VideoItem v) -> v.title == null ? "" : v.title.toLowerCase(Locale.US));
+                break;
+            case AppSettings.SORT_SIZE:
+                cmp = Comparator.comparingLong((VideoItem v) -> v.sizeBytes);
+                break;
+            case AppSettings.SORT_DURATION:
+                cmp = Comparator.comparingLong((VideoItem v) -> v.durationMs);
+                break;
+            case AppSettings.SORT_DATE:
+            default:
+                cmp = Comparator.comparingLong((VideoItem v) -> v.dateAddedSec);
+                break;
+        }
+        cmp = cmp.thenComparing(
+                (VideoItem v) -> v.title == null ? "" : v.title.toLowerCase(Locale.US));
+        if (!AppSettings.sortAscending(this)) cmp = cmp.reversed();
+        out.sort(cmp);
+        return out;
+    }
+
     private void rebuildHome() {
         if (!libraryLoaded) return;
+        // The grid always shows All Videos (search-filtered, sorted).
+        List<VideoItem> allSorted = sortedCopy(searchFiltered());
+        homeGridAdapter.setVideos(allSorted);
+        homeGridAdapter.setStates(states);
+        homeGridAdapter.setSelection(selecting, selectedKeys);
+        updateHomeViewVisibility();
+
         List<String> headers = new ArrayList<>();
         Map<String, List<VideoItem>> byHeader = new LinkedHashMap<>();
 
-        if (!searchQuery.isEmpty()) {
-            String q = searchQuery.toLowerCase(Locale.US);
-            List<VideoItem> filtered = new ArrayList<>();
-            for (VideoItem v : allVideos) {
-                if (v.title != null && v.title.toLowerCase(Locale.US).contains(q)) {
-                    filtered.add(v);
-                }
-            }
+        if (selecting || !searchQuery.isEmpty()) {
+            // Selection mode (and search) collapse Home to All Videos.
             headers.add(SEC_ALL);
-            byHeader.put(SEC_ALL, filtered);
+            byHeader.put(SEC_ALL, allSorted);
             homeEmpty.setText("No videos match your search.");
-            homeEmpty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
+            homeEmpty.setVisibility(allSorted.isEmpty() ? View.VISIBLE : View.GONE);
         } else {
             // Continue Watching: started (>5%) but not finished, newest first.
             List<VideoItem> cont = new ArrayList<>();
@@ -487,6 +640,14 @@ public class MainActivity extends Activity {
                 if (st != null && st.favorite) favs.add(v);
             }
 
+            // Shorts (2.1): vertical videos only. The section is skipped
+            // entirely when the library has none (SectionAdapter drops
+            // empty sections), so no placeholder ever appears.
+            List<VideoItem> shorts = new ArrayList<>();
+            for (VideoItem v : allVideos) {
+                if (v.isVertical()) shorts.add(v);
+            }
+
             headers.add(SEC_CONTINUE);
             byHeader.put(SEC_CONTINUE, cont);
             headers.add(SEC_RECENT);
@@ -495,14 +656,593 @@ public class MainActivity extends Activity {
             byHeader.put(SEC_MOST, most);
             headers.add(SEC_FAVORITES);
             byHeader.put(SEC_FAVORITES, favs);
+            headers.add(SEC_SHORTS);
+            byHeader.put(SEC_SHORTS, shorts);
             headers.add(SEC_ALL);
-            byHeader.put(SEC_ALL, new ArrayList<>(allVideos));
+            byHeader.put(SEC_ALL, sortedCopy(allVideos));
 
             homeEmpty.setText(R.string.no_videos);
             homeEmpty.setVisibility(allVideos.isEmpty() ? View.VISIBLE : View.GONE);
         }
         homeAdapter.setSections(headers, byHeader);
         homeAdapter.setStates(states);
+        homeAdapter.setSelection(selecting, selectedKeys);
+    }
+
+    /** Home shows either the sectioned list or the All Videos grid. */
+    private void updateHomeViewVisibility() {
+        boolean grid = AppSettings.isGridView(this);
+        homeList.setVisibility(grid ? View.GONE : View.VISIBLE);
+        homeGrid.setVisibility(grid ? View.VISIBLE : View.GONE);
+    }
+
+    /** Launches the Shorts player with the given queue. */
+    private void playShorts(List<VideoItem> queue, int index) {
+        if (queue == null || queue.isEmpty() || index < 0) return;
+        ArrayList<String> keys = new ArrayList<>();
+        ArrayList<String> uris = new ArrayList<>();
+        ArrayList<String> titles = new ArrayList<>();
+        long[] ids = new long[queue.size()];
+        for (int i = 0; i < queue.size(); i++) {
+            VideoItem v = queue.get(i);
+            keys.add(v.key());
+            uris.add(v.uri.toString());
+            titles.add(v.title);
+            ids[i] = v.id;
+        }
+        Intent intent = new Intent(this, ShortsActivity.class);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_PATHS, keys);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_URIS, uris);
+        intent.putStringArrayListExtra(PlayerActivity.EXTRA_TITLES, titles);
+        intent.putExtra(PlayerActivity.EXTRA_IDS, ids);
+        intent.putExtra(PlayerActivity.EXTRA_INDEX, index);
+        startActivity(intent);
+    }
+
+    // ------------------------------------------------------------------
+    // Library view options (2.1): sort / direction / grid-list controls.
+    // One persisted setting drives the Home row and the folder row alike.
+    // ------------------------------------------------------------------
+
+    private void setupViewControls() {
+        viewControls = findViewById(R.id.view_controls);
+        btnSort = findViewById(R.id.btn_sort);
+        btnOrder = findViewById(R.id.btn_order);
+        btnView = findViewById(R.id.btn_view);
+        btnSortF = findViewById(R.id.btn_sort_f);
+        btnOrderF = findViewById(R.id.btn_order_f);
+        btnViewF = findViewById(R.id.btn_view_f);
+
+        View.OnClickListener sortClick = v -> showSortDialog();
+        View.OnClickListener orderClick = v -> {
+            AppSettings.setSortAscending(this, !AppSettings.sortAscending(this));
+            refreshLibraryViews();
+        };
+        View.OnClickListener viewClick = v -> {
+            if (selecting) exitSelection();
+            AppSettings.setGridView(this, !AppSettings.isGridView(this));
+            refreshLibraryViews();
+        };
+        btnSort.setOnClickListener(sortClick);
+        btnSortF.setOnClickListener(sortClick);
+        btnOrder.setOnClickListener(orderClick);
+        btnOrderF.setOnClickListener(orderClick);
+        btnView.setOnClickListener(viewClick);
+        btnViewF.setOnClickListener(viewClick);
+        updateViewControlLabels();
+    }
+
+    private void updateViewControlLabels() {
+        if (btnSort == null) return;
+        String sortText = "Sort: " + AppSettings.SORT_LABELS[AppSettings.sortField(this)];
+        String orderText = AppSettings.sortAscending(this) ? "↑ Asc" : "↓ Desc";
+        String viewText = AppSettings.isGridView(this) ? "List view" : "Grid view";
+        btnSort.setText(sortText);
+        btnSortF.setText(sortText);
+        btnOrder.setText(orderText);
+        btnOrderF.setText(orderText);
+        btnView.setText(viewText);
+        btnViewF.setText(viewText);
+    }
+
+    private void showSortDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Sort by")
+                .setSingleChoiceItems(AppSettings.SORT_LABELS,
+                        AppSettings.sortField(this), (dialog, which) -> {
+                            AppSettings.setSortField(this, which);
+                            dialog.dismiss();
+                            refreshLibraryViews();
+                        })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Re-applies sort/view settings to Home and the open folder. */
+    private void refreshLibraryViews() {
+        updateViewControlLabels();
+        rebuildHome();
+        if (openFolderPath != null && folderDetail.getVisibility() == View.VISIBLE) {
+            applyFolderVideos();
+            updateFolderViewVisibility();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Multi-select (2.1)
+    // ------------------------------------------------------------------
+
+    private void setupSelectionBar() {
+        selectionBar = findViewById(R.id.selection_bar);
+        selCount = findViewById(R.id.sel_count);
+        btnSelMore = findViewById(R.id.btn_sel_more);
+        btnSelMore.setOnClickListener(v -> {
+            if (selectedKeys.size() != 1) return;
+            VideoItem item = byKey.get(selectedKeys.iterator().next());
+            if (item != null) {
+                showVideoMenu(item, homeGridAdapter.videos(), null, null);
+            }
+        });
+        findViewById(R.id.btn_sel_playlist).setOnClickListener(v -> {
+            if (!selectedKeys.isEmpty()) showAddSelectionToPlaylistDialog();
+        });
+        findViewById(R.id.btn_sel_delete).setOnClickListener(v -> {
+            if (selectedKeys.isEmpty()) return;
+            final List<VideoItem> videos = new ArrayList<>();
+            for (String key : selectedKeys) {
+                VideoItem item = byKey.get(key);
+                if (item != null) videos.add(item);
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Delete " + videos.size()
+                            + (videos.size() == 1 ? " video?" : " videos?"))
+                    .setMessage("The files will be permanently deleted "
+                            + "from this device.")
+                    .setPositiveButton("Delete", (d, w) -> startDeleteQueue(videos))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+        findViewById(R.id.btn_sel_cancel).setOnClickListener(v -> exitSelection());
+    }
+
+    private void enterSelection(VideoItem first) {
+        selecting = true;
+        selectedKeys.clear();
+        if (first != null) selectedKeys.add(first.key());
+        selectionBar.setVisibility(View.VISIBLE);
+        updateSelectionBar();
+        rebuildHome(); // collapses the list to All Videos while selecting
+    }
+
+    private void exitSelection() {
+        if (!selecting) return;
+        selecting = false;
+        selectedKeys.clear();
+        selectionBar.setVisibility(View.GONE);
+        rebuildHome();
+    }
+
+    private void toggleSelected(VideoItem v) {
+        String key = v.key();
+        if (selectedKeys.contains(key)) {
+            selectedKeys.remove(key);
+        } else {
+            selectedKeys.add(key);
+        }
+        homeAdapter.setSelection(true, selectedKeys);
+        homeGridAdapter.setSelection(true, selectedKeys);
+        updateSelectionBar();
+    }
+
+    private void updateSelectionBar() {
+        selCount.setText(selectedKeys.size() + " selected");
+        boolean single = selectedKeys.size() == 1;
+        btnSelMore.setEnabled(single);
+        btnSelMore.setAlpha(single ? 1f : 0.4f);
+    }
+
+    private void showAddSelectionToPlaylistDialog() {
+        final List<VideoItem> videos = new ArrayList<>();
+        for (String key : selectedKeys) {
+            VideoItem item = byKey.get(key);
+            if (item != null) videos.add(item);
+        }
+        if (videos.isEmpty()) return;
+        final List<VyronDb.Playlist> playlists = db.getPlaylists();
+        List<String> labels = new ArrayList<>();
+        for (VyronDb.Playlist p : playlists) labels.add(p.name);
+        labels.add("+ New playlist");
+        new AlertDialog.Builder(this)
+                .setTitle("Add " + videos.size() + " videos to…")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    if (which == playlists.size()) {
+                        final EditText input = new EditText(this);
+                        input.setHint("Playlist name");
+                        input.setSingleLine(true);
+                        new AlertDialog.Builder(this)
+                                .setTitle("New playlist")
+                                .setView(input)
+                                .setPositiveButton("Create & add", (d, w) -> {
+                                    String name = input.getText().toString().trim();
+                                    if (name.isEmpty()) {
+                                        Toast.makeText(this, "Name cannot be empty",
+                                                Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+                                    long id = db.createPlaylist(name);
+                                    addAllToPlaylist(id, videos);
+                                    finishSelectionAdd(name);
+                                })
+                                .setNegativeButton("Cancel", null)
+                                .show();
+                    } else {
+                        VyronDb.Playlist p = playlists.get(which);
+                        addAllToPlaylist(p.id, videos);
+                        finishSelectionAdd(p.name);
+                    }
+                })
+                .show();
+    }
+
+    private int addAllToPlaylist(long playlistId, List<VideoItem> videos) {
+        int added = 0;
+        for (VideoItem v : videos) {
+            if (!db.isInPlaylist(playlistId, v.key())) {
+                db.addToPlaylist(playlistId, v.key());
+                added++;
+            }
+        }
+        return added;
+    }
+
+    private void finishSelectionAdd(String playlistName) {
+        Toast.makeText(this, "Added to " + playlistName, Toast.LENGTH_SHORT).show();
+        refreshPlaylistList();
+        exitSelection();
+    }
+
+    // ------------------------------------------------------------------
+    // File operations (2.1): rename / delete / copy, the scoped-storage
+    // way. On Android 10+ a SecurityException from MediaStore carries a
+    // user-consent intent (RecoverableSecurityException); we launch it
+    // and retry the operation once the user approves. On older versions
+    // the same calls either work or fail cleanly with a toast.
+    // ------------------------------------------------------------------
+
+    /** Reloads the whole library after a file changed on disk. */
+    private void afterFileChange() {
+        loadVideos();
+    }
+
+    private void confirmDelete(final VideoItem v) {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete video?")
+                .setMessage("\"" + v.title + "\" will be permanently "
+                        + "deleted from this device.")
+                .setPositiveButton("Delete", (d, w) -> startDeleteOne(v))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void startDeleteOne(VideoItem v) {
+        int res = attemptDelete(v);
+        if (res == RES_OK) {
+            completeDeleteSingle(v);
+        } else if (res == RES_FAIL) {
+            Toast.makeText(this, "Couldn't delete this video",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            pendingOp = OP_DELETE_ONE;
+            pendingVideo = v;
+        }
+    }
+
+    private void completeDeleteSingle(VideoItem v) {
+        db.deletePath(v.key());
+        Toast.makeText(this, "Deleted", Toast.LENGTH_SHORT).show();
+        afterFileChange();
+        if (selecting) exitSelection();
+    }
+
+    private void startDeleteQueue(List<VideoItem> videos) {
+        deleteQueue.clear();
+        deleteQueue.addAll(videos);
+        deleteDoneCount = 0;
+        deleteFailCount = 0;
+        processDeleteQueue();
+    }
+
+    private void processDeleteQueue() {
+        VideoItem v = deleteQueue.peek();
+        if (v == null) {
+            String msg = "Deleted " + deleteDoneCount
+                    + (deleteDoneCount == 1 ? " video" : " videos");
+            if (deleteFailCount > 0) {
+                msg += " — " + deleteFailCount + " couldn't be deleted";
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            afterFileChange();
+            exitSelection();
+            return;
+        }
+        int res = attemptDelete(v);
+        if (res == RES_OK) {
+            deleteQueue.poll();
+            deleteDoneCount++;
+            db.deletePath(v.key());
+            processDeleteQueue();
+        } else if (res == RES_FAIL) {
+            deleteQueue.poll();
+            deleteFailCount++;
+            processDeleteQueue();
+        } else {
+            pendingOp = OP_DELETE_QUEUE;
+        }
+    }
+
+    /**
+     * One delete attempt. RES_PENDING means the system consent dialog has
+     * been launched; the caller records {@code pendingOp} and the retry
+     * happens from onActivityResult.
+     */
+    private int attemptDelete(VideoItem v) {
+        try {
+            int rows = getContentResolver().delete(v.uri, null, null);
+            return rows > 0 ? RES_OK : RES_FAIL;
+        } catch (SecurityException e) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                IntentSender sender = ScopedOps.consentSender(e);
+                if (sender != null) {
+                    try {
+                        startIntentSenderForResult(sender, REQ_FILE_CONSENT,
+                                null, 0, 0, 0);
+                        return RES_PENDING;
+                    } catch (IntentSender.SendIntentException ignored) {
+                        // Fall through to failure.
+                    }
+                }
+            }
+            return RES_FAIL;
+        }
+    }
+
+    private void showRenameDialog(final VideoItem v) {
+        String title = v.title != null ? v.title : "";
+        int dot = title.lastIndexOf('.');
+        final String ext = dot > 0 ? title.substring(dot + 1) : "";
+        String base = dot > 0 ? title.substring(0, dot) : title;
+        final EditText input = new EditText(this);
+        input.setText(base);
+        input.setSingleLine(true);
+        input.setSelection(input.getText().length());
+        new AlertDialog.Builder(this)
+                .setTitle("Rename video")
+                .setView(input)
+                .setPositiveButton("Rename", (d, w) -> {
+                    String name = input.getText().toString().trim().replace("/", "");
+                    if (name.isEmpty()) {
+                        Toast.makeText(this, "Name cannot be empty",
+                                Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (!ext.isEmpty() && !name.toLowerCase(Locale.US)
+                            .endsWith("." + ext.toLowerCase(Locale.US))) {
+                        name = name + "." + ext; // keep the original extension
+                    }
+                    startRename(v, name);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void startRename(VideoItem v, String newName) {
+        int res = attemptRename(v, newName);
+        if (res == RES_OK) {
+            completeRename(v, newName);
+        } else if (res == RES_FAIL) {
+            Toast.makeText(this, "Couldn't rename this video",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            pendingOp = OP_RENAME;
+            pendingVideo = v;
+            pendingNewName = newName;
+        }
+    }
+
+    private void completeRename(VideoItem v, String newName) {
+        String folder = v.folderPath();
+        String newPath = folder.isEmpty() ? newName : folder + "/" + newName;
+        db.renamePath(v.key(), newPath);
+        Toast.makeText(this, "Renamed", Toast.LENGTH_SHORT).show();
+        afterFileChange();
+        if (selecting) exitSelection();
+    }
+
+    private int attemptRename(VideoItem v, String newName) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Video.Media.DISPLAY_NAME, newName);
+        try {
+            int rows = getContentResolver().update(v.uri, values, null, null);
+            return rows > 0 ? RES_OK : RES_FAIL;
+        } catch (SecurityException e) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                IntentSender sender = ScopedOps.consentSender(e);
+                if (sender != null) {
+                    try {
+                        startIntentSenderForResult(sender, REQ_FILE_CONSENT,
+                                null, 0, 0, 0);
+                        return RES_PENDING;
+                    } catch (IntentSender.SendIntentException ignored) {
+                        // Fall through to failure.
+                    }
+                }
+            }
+            return RES_FAIL;
+        }
+    }
+
+    /** "Copy to folder…": SAF tree picker, then a byte copy into it. */
+    private void startCopy(VideoItem v) {
+        copySource = v;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_TREE_COPY);
+        } catch (Exception e) {
+            copySource = null;
+            Toast.makeText(this, "No folder picker is available",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleTreePicked(Intent data, final VideoItem v) {
+        final Uri treeUri = data.getData();
+        if (treeUri == null) return;
+        int flags = data.getFlags()
+                & (Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        try {
+            getContentResolver().takePersistableUriPermission(treeUri, flags);
+        } catch (Exception ignored) {
+            // The grant lasts for this session even if persisting fails.
+        }
+        copyDialog = new ProgressDialog(this);
+        copyDialog.setMessage("Copying " + v.title + "…");
+        copyDialog.setCancelable(false);
+        copyDialog.show();
+        new Thread(() -> {
+            String copiedPath;
+            try {
+                copiedPath = copyIntoTree(treeUri, v);
+            } catch (Exception e) {
+                copiedPath = null;
+            }
+            final String result = copiedPath;
+            runOnUiThread(() -> {
+                if (copyDialog != null) {
+                    copyDialog.dismiss();
+                    copyDialog = null;
+                }
+                if (result == null) {
+                    Toast.makeText(this, "Copy failed", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(this, "Copied to the chosen folder",
+                        Toast.LENGTH_SHORT).show();
+                if (!result.isEmpty()) {
+                    // Register the copy so it joins the library right away.
+                    MediaScannerConnection.scanFile(this,
+                            new String[]{result}, null,
+                            (path, uri) -> runOnUiThread(this::afterFileChange));
+                }
+            });
+        }).start();
+    }
+
+    /**
+     * Copies the video's bytes into the picked tree. Returns the copy's
+     * file path when it can be derived (primary storage), "" when the
+     * copy succeeded but the path is not derivable (the system media
+     * scanner picks the file up on its own), or null on failure.
+     */
+    private String copyIntoTree(Uri treeUri, VideoItem v) throws Exception {
+        ContentResolver cr = getContentResolver();
+        String treeId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri parentDoc = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeId);
+        String mime = cr.getType(v.uri);
+        if (mime == null) mime = "video/*";
+        Uri doc = DocumentsContract.createDocument(cr, parentDoc, mime, v.title);
+        if (doc == null) return null;
+        try (InputStream in = cr.openInputStream(v.uri);
+             OutputStream out = cr.openOutputStream(doc)) {
+            if (in == null || out == null) return null;
+            byte[] buf = new byte[128 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+        }
+        // The provider may have de-duplicated the name ("video (1).mp4").
+        String actualName = v.title;
+        try (Cursor c = cr.query(doc,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) {
+                actualName = c.getString(0);
+            }
+        }
+        if (treeId != null && treeId.startsWith("primary:")) {
+            String rel = treeId.substring("primary:".length());
+            String base = Environment.getExternalStorageDirectory().getAbsolutePath();
+            return (rel.isEmpty() ? base : base + "/" + rel) + "/" + actualName;
+        }
+        return "";
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_FILE_CONSENT) {
+            if (resultCode == RESULT_OK) {
+                switch (pendingOp) {
+                    case OP_DELETE_ONE: {
+                        VideoItem v = pendingVideo;
+                        pendingOp = OP_NONE;
+                        pendingVideo = null;
+                        if (v != null) {
+                            if (attemptDelete(v) == RES_OK) {
+                                completeDeleteSingle(v);
+                            } else {
+                                Toast.makeText(this, "Couldn't delete this video",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                        break;
+                    }
+                    case OP_DELETE_QUEUE:
+                        pendingOp = OP_NONE;
+                        processDeleteQueue();
+                        break;
+                    case OP_RENAME: {
+                        VideoItem v = pendingVideo;
+                        String name = pendingNewName;
+                        pendingOp = OP_NONE;
+                        pendingVideo = null;
+                        pendingNewName = null;
+                        if (v != null && name != null) {
+                            if (attemptRename(v, name) == RES_OK) {
+                                completeRename(v, name);
+                            } else {
+                                Toast.makeText(this, "Couldn't rename this video",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                        break;
+                    }
+                    default:
+                        pendingOp = OP_NONE;
+                        break;
+                }
+            } else {
+                if (pendingOp == OP_DELETE_QUEUE) {
+                    deleteQueue.clear();
+                    exitSelection();
+                }
+                pendingOp = OP_NONE;
+                pendingVideo = null;
+                pendingNewName = null;
+                Toast.makeText(this, "Operation cancelled",
+                        Toast.LENGTH_SHORT).show();
+            }
+        } else if (requestCode == REQ_TREE_COPY) {
+            VideoItem v = copySource;
+            copySource = null;
+            if (resultCode == RESULT_OK && data != null && v != null) {
+                handleTreePicked(data, v);
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -525,6 +1265,10 @@ public class MainActivity extends Activity {
         folderVideosList.setAdapter(folderVideosAdapter);
         styleList(folderVideosList);
 
+        folderGrid = findViewById(R.id.folder_grid);
+        folderGridAdapter = new GridAdapter(this);
+        folderGrid.setAdapter(folderGridAdapter);
+
         folderList.setOnItemClickListener((parent, view, position, id) ->
                 openFolder(folderPaths.get(position)));
         findViewById(R.id.folder_back).setOnClickListener(v -> closeFolderDetail());
@@ -537,6 +1281,16 @@ public class MainActivity extends Activity {
         folderVideosList.setOnItemLongClickListener((parent, view, position, id) -> {
             VideoItem v = folderVideosAdapter.getItem(position);
             showVideoMenu(v, folderVideosAdapter.videos(), null, null);
+            return true;
+        });
+        folderGrid.setOnItemClickListener((parent, view, position, id) -> {
+            VideoItem v = folderGridAdapter.getItem(position);
+            List<VideoItem> queue = folderGridAdapter.videos();
+            playQueue(queue, queue.indexOf(v));
+        });
+        folderGrid.setOnItemLongClickListener((parent, view, position, id) -> {
+            VideoItem v = folderGridAdapter.getItem(position);
+            showVideoMenu(v, folderGridAdapter.videos(), null, null);
             return true;
         });
     }
@@ -568,11 +1322,27 @@ public class MainActivity extends Activity {
     private void openFolder(String folderPath) {
         openFolderPath = folderPath;
         folderNameView.setText(folderDisplayName(folderPath));
-        List<VideoItem> videos = folderMap.get(folderPath);
-        folderVideosAdapter.setVideos(videos != null ? videos : new ArrayList<>());
-        folderVideosAdapter.setStates(states);
+        applyFolderVideos();
+        updateFolderViewVisibility();
         folderList.setVisibility(View.GONE);
         folderDetail.setVisibility(View.VISIBLE);
+    }
+
+    /** Feeds the open folder's videos (sorted per the shared setting)
+     *  into both the list and the grid adapter. */
+    private void applyFolderVideos() {
+        List<VideoItem> videos = folderMap.get(openFolderPath);
+        List<VideoItem> sorted = sortedCopy(videos != null ? videos : new ArrayList<>());
+        folderVideosAdapter.setVideos(sorted);
+        folderVideosAdapter.setStates(states);
+        folderGridAdapter.setVideos(sorted);
+        folderGridAdapter.setStates(states);
+    }
+
+    private void updateFolderViewVisibility() {
+        boolean grid = AppSettings.isGridView(this);
+        folderVideosList.setVisibility(grid ? View.GONE : View.VISIBLE);
+        folderGrid.setVisibility(grid ? View.VISIBLE : View.GONE);
     }
 
     private void closeFolderDetail() {
@@ -994,6 +1764,7 @@ public class MainActivity extends Activity {
 
     private void setupSettings() {
         valTheme = findViewById(R.id.val_theme);
+        valAccent = findViewById(R.id.val_accent);
         valSpeed = findViewById(R.id.val_speed);
         valSeek = findViewById(R.id.val_seek);
         valAutoplay = findViewById(R.id.val_autoplay);
@@ -1009,6 +1780,25 @@ public class MainActivity extends Activity {
                                 dialog.dismiss();
                                 recreate();
                             })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
+
+        findViewById(R.id.row_accent).setOnClickListener(v -> {
+            final String[] keys = {AppSettings.ACCENT_PURPLE,
+                    AppSettings.ACCENT_BLUE, AppSettings.ACCENT_CYAN};
+            final String[] labels = {"Purple", "Blue", "Cyan"};
+            int checked = 2; // Cyan
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i].equals(AppSettings.accent(this))) checked = i;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Accent color")
+                    .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                        AppSettings.setAccent(this, keys[which]);
+                        dialog.dismiss();
+                        recreate();
+                    })
                     .setNegativeButton("Cancel", null)
                     .show();
         });
@@ -1090,7 +1880,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.row_about).setOnClickListener(v ->
                 new AlertDialog.Builder(this)
                         .setTitle("About")
-                        .setMessage("VYRON\nVersion 2.0\n"
+                        .setMessage("VYRON\nVersion 2.1\n"
                                 + "Package: io.github.dipu69_star.vyron\n\n"
                                 + "A native Android video player. Your videos and "
                                 + "playback data never leave your device.")
@@ -1103,6 +1893,7 @@ public class MainActivity extends Activity {
     private void refreshSettingsValues() {
         if (valTheme == null) return;
         valTheme.setText(AppSettings.isLightTheme(this) ? "Light" : "Dark");
+        if (valAccent != null) valAccent.setText(AppSettings.accentLabel(this));
         valSpeed.setText(formatSpeed(AppSettings.defaultSpeed(this)) + "×");
         valSeek.setText(AppSettings.seekSeconds(this)
                 + " seconds — for double-tap and the skip buttons");
@@ -1125,6 +1916,7 @@ public class MainActivity extends Activity {
         refreshStates();
         rebuildHome();
         folderVideosAdapter.setStates(states);
+        folderGridAdapter.setStates(states);
         if (openPlaylistId != Long.MIN_VALUE
                 && playlistDetail.getVisibility() == View.VISIBLE) {
             refreshPlaylistDetail();
@@ -1142,14 +1934,21 @@ public class MainActivity extends Activity {
     private void showVideoMenu(final VideoItem v, final List<VideoItem> queue,
                                final String extraLabel, final Runnable extraAction) {
         final boolean isFav = db.isFavorite(v.key());
+        VyronDb.State menuState = db.getState(v.key());
+        final boolean isWatched = menuState != null && menuState.completed;
+        final boolean hasFile = v.path != null && !v.path.isEmpty();
         List<String> labels = new ArrayList<>();
         List<Integer> codes = new ArrayList<>();
         labels.add("Play"); codes.add(0);
         labels.add("Add to playlist…"); codes.add(1);
         labels.add(isFav ? "Remove from favorites" : "Add to favorites"); codes.add(2);
         if (extraLabel != null) { labels.add(extraLabel); codes.add(3); }
+        labels.add(isWatched ? "Mark as unwatched" : "Mark as watched"); codes.add(6);
+        if (hasFile) { labels.add("Rename…"); codes.add(7); }
+        if (hasFile) { labels.add("Copy to folder…"); codes.add(8); }
         labels.add("Share"); codes.add(4);
         labels.add("File info"); codes.add(5);
+        if (hasFile) { labels.add("Delete"); codes.add(9); }
 
         new AlertDialog.Builder(this)
                 .setTitle(v.title)
@@ -1175,6 +1974,27 @@ public class MainActivity extends Activity {
                             break;
                         case 5:
                             showFileInfo(v);
+                            break;
+                        case 6:
+                            if (isWatched) {
+                                db.markUnwatched(v.key());
+                                Toast.makeText(this, "Marked as unwatched",
+                                        Toast.LENGTH_SHORT).show();
+                            } else {
+                                db.markWatched(v.key());
+                                Toast.makeText(this, "Marked as watched",
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                            afterDataChange();
+                            break;
+                        case 7:
+                            showRenameDialog(v);
+                            break;
+                        case 8:
+                            startCopy(v);
+                            break;
+                        case 9:
+                            confirmDelete(v);
                             break;
                         default:
                             break;

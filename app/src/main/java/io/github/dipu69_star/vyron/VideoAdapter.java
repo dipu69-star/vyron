@@ -94,6 +94,7 @@ public class VideoAdapter extends BaseAdapter {
         TextView meta;
         TextView favStar;
         ProgressBar progress;
+        TextView newBadge;
     }
 
     @Override
@@ -107,6 +108,7 @@ public class VideoAdapter extends BaseAdapter {
             h.meta = convertView.findViewById(R.id.meta);
             h.favStar = convertView.findViewById(R.id.fav_star);
             h.progress = convertView.findViewById(R.id.row_progress);
+            h.newBadge = convertView.findViewById(R.id.new_badge);
             convertView.setTag(h);
         } else {
             h = (Holder) convertView.getTag();
@@ -126,6 +128,7 @@ public class VideoAdapter extends BaseAdapter {
 
         VyronDb.State st = states.get(v.key());
         h.favStar.setVisibility(st != null && st.favorite ? View.VISIBLE : View.GONE);
+        h.newBadge.setVisibility(GridAdapter.isNew(st) ? View.VISIBLE : View.GONE);
 
         // Watched-progress bar from the database state.
         long pos = st != null ? st.position : 0;

@@ -29,6 +29,11 @@ public class VideoItem {
         this.dateAddedSec = dateAddedSec;
     }
 
+    /** True for portrait videos (taller than wide) — the Shorts feed. */
+    public boolean isVertical() {
+        return width > 0 && height > width;
+    }
+
     /** Stable key used in the database (play_state / playlist_items). */
     public String key() {
         return (path != null && !path.isEmpty()) ? path : uri.toString();
