@@ -3,21 +3,30 @@ package io.github.dipu69_star.vyron;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PictureInPictureParams;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.media.AudioManager;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
+import android.media.TimedText;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.graphics.Typeface;
 import android.provider.Settings;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.StyleSpan;
+import android.text.style.UnderlineSpan;
 import android.util.Rational;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -29,8 +38,13 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Random;
 
 /**
@@ -46,6 +60,12 @@ import java.util.Random;
  * the Settings seek duration, long-press 2x speed boost, speed range
  * 0.25x–4x, a Favorite toggle, and playback state (position, play count,
  * completion) persisted in VyronDb instead of SharedPreferences.
+ *
+ * 2.3 additions: external subtitle files (SRT/VTT rendered with basic
+ * styling, ASS/SSA as plain text) loaded from the subtitle menu or
+ * auto-loaded as sidecar files, subtitle size/colour/background/delay
+ * settings, per-video memory of the audio track, subtitle choice and
+ * aspect mode, pinch zoom (1x–3x) with pan, and frame stepping.
  */
 public class PlayerActivity extends Activity {
 
@@ -107,6 +127,33 @@ public class PlayerActivity extends Activity {
     private TextView playerTitle;
     private TextView dtIndicator;
     private TextView boostBadge;
+
+    // Subtitles (2.3)
+    private TextView subtitleText;
+    private List<Subtitles.Cue> extCues;      // external file cues, or null
+    private String extSubSource;              // where extCues came from
+    private boolean embeddedSubActive;        // an embedded track is chosen
+    private int lastCueIndex = -1;
+    private int subLoadSeq = 0;               // invalidates stale async loads
+    private int pendingAudioTrack = -1;       // per-video memory to restore
+    private int pendingSubTrack = -2;
+    private String pendingSubUri;
+
+    // Pinch zoom + pan (2.3)
+    private ScaleGestureDetector scaleDetector;
+    private float zoomScale = 1f;
+    private float panX = 0f;
+    private float panY = 0f;
+    private boolean pinching = false;
+    private boolean suppressTapUntilUp = false;
+    private float panLastX = 0f;
+    private float panLastY = 0f;
+    private boolean panMoved = false;
+
+    // Frame step (2.3): cached frame duration of the current video
+    private int cachedFrameMs = 0;
+
+    private static final int REQ_PICK_SUBTITLE = 7301;
 
     private AudioManager audioManager;
     private int maxVolume = 0;
@@ -190,8 +237,11 @@ public class PlayerActivity extends Activity {
                     timeCurrent.setText(VideoItem.formatDuration(pos));
                     timeTotal.setText(VideoItem.formatDuration(dur));
                 }
+                updateSubtitle(pos);
             }
-            handler.postDelayed(this, TICK_MS);
+            // A finer tick while external subtitles are showing keeps
+            // cue changes close to their timestamps.
+            handler.postDelayed(this, extCues != null ? 250 : TICK_MS);
         }
     };
 
@@ -267,6 +317,51 @@ public class PlayerActivity extends Activity {
         playerTitle = findViewById(R.id.player_title);
         dtIndicator = findViewById(R.id.dt_indicator);
         boostBadge = findViewById(R.id.boost_badge);
+        subtitleText = findViewById(R.id.subtitle_text);
+        applySubtitleStyle();
+
+        scaleDetector = new ScaleGestureDetector(this,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScaleBegin(ScaleGestureDetector d) {
+                        if (locked) return false;
+                        pinching = true;
+                        // A pinch cancels every one-finger gesture in flight.
+                        handler.removeCallbacks(longPressRunnable);
+                        if (boosting) endBoost();
+                        gestureActive = false;
+                        gestureMode = GESTURE_NONE;
+                        pendingSeekTarget = -1;
+                        gesturePill.setVisibility(View.GONE);
+                        seekIndicator.setVisibility(View.GONE);
+                        if (singleTapRunnable != null) {
+                            handler.removeCallbacks(singleTapRunnable);
+                            singleTapRunnable = null;
+                        }
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onScale(ScaleGestureDetector d) {
+                        float f = d.getScaleFactor();
+                        if (f <= 0f || Float.isNaN(f)) return true;
+                        zoomScale = Math.max(1f, Math.min(3f, zoomScale * f));
+                        if (zoomScale <= 1.001f) {
+                            zoomScale = 1f;
+                            panX = 0f;
+                            panY = 0f;
+                        }
+                        applyAspect();
+                        return true;
+                    }
+
+                    @Override
+                    public void onScaleEnd(ScaleGestureDetector d) {
+                        pinching = false;
+                        // The remaining finger's lift must not read as a tap.
+                        suppressTapUntilUp = true;
+                    }
+                });
 
         hideSystemUi();
 
@@ -283,7 +378,7 @@ public class PlayerActivity extends Activity {
         findViewById(R.id.btn_aspect).setOnClickListener(v -> cycleAspect());
         findViewById(R.id.btn_pip).setOnClickListener(v -> enterPip());
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
-        findViewById(R.id.btn_subs).setOnClickListener(v -> showTrackPicker(false));
+        findViewById(R.id.btn_subs).setOnClickListener(v -> showSubtitleMenu());
         ImageButton moreBtn = findViewById(R.id.btn_more);
         moreBtn.setOnClickListener(v -> showOverflow(moreBtn));
         unlockBtn.setOnClickListener(v -> unlockControls());
@@ -317,6 +412,10 @@ public class PlayerActivity extends Activity {
         videoView.setOnPreparedListener(mp -> {
             mediaPlayer = mp;
             prepared = true;
+            // Embedded timed-text tracks render through the same subtitle
+            // line as external files (VideoView draws nothing itself).
+            mp.setOnTimedTextListener((player, text) -> onEmbeddedTimedText(text));
+            restoreTrackMemory(mp);
             mp.setOnVideoSizeChangedListener((m, w, h) -> {
                 if (w > 0 && h > 0) {
                     videoWidth = w;
@@ -406,6 +505,7 @@ public class PlayerActivity extends Activity {
         timeTotal.setText("0:00");
         db.markOpened(currentPath);
         favCurrent = db.isFavorite(currentPath);
+        restorePerVideoMemory();
         videoView.setVideoURI(Uri.parse(qUris.get(index)));
         if (!locked) {
             overlay.setVisibility(View.VISIBLE);
@@ -546,10 +646,25 @@ public class PlayerActivity extends Activity {
     // ------------------------------------------------------------------
 
     private boolean onVideoTouch(View v, MotionEvent event) {
+        // Pinch zoom gets first claim on every event (2.3).
+        scaleDetector.onTouchEvent(event);
+        if (pinching || scaleDetector.isInProgress()) {
+            return true;
+        }
+        if (suppressTapUntilUp) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP
+                    || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                suppressTapUntilUp = false;
+            }
+            return true;
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = event.getX();
                 downY = event.getY();
+                panLastX = downX;
+                panLastY = downY;
+                panMoved = false;
                 gestureMode = GESTURE_NONE;
                 gestureActive = false;
                 pendingSeekTarget = -1;
@@ -559,7 +674,7 @@ public class PlayerActivity extends Activity {
                 startBrightness = currentBrightness();
                 startPosition = prepared ? videoView.getCurrentPosition() : 0;
                 handler.removeCallbacks(hideIndicatorsRunnable);
-                if (!locked && prepared) {
+                if (!locked && prepared && zoomScale <= 1f) {
                     handler.removeCallbacks(longPressRunnable);
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
                 }
@@ -567,6 +682,25 @@ public class PlayerActivity extends Activity {
 
             case MotionEvent.ACTION_MOVE: {
                 if (locked) return true;
+                if (zoomScale > 1f) {
+                    // Zoomed (2.3): one finger pans the video, MX-style;
+                    // brightness / volume / seek swipes stay disabled
+                    // until the zoom is reset.
+                    float incX = event.getX() - panLastX;
+                    float incY = event.getY() - panLastY;
+                    panLastX = event.getX();
+                    panLastY = event.getY();
+                    if (Math.abs(event.getX() - downX) > touchSlop
+                            || Math.abs(event.getY() - downY) > touchSlop) {
+                        panMoved = true;
+                    }
+                    if (panMoved) {
+                        panX += incX;
+                        panY += incY;
+                        applyAspect();
+                    }
+                    return true;
+                }
                 float dx = event.getX() - downX;
                 float dy = event.getY() - downY;
                 if (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop) {
@@ -630,7 +764,10 @@ public class PlayerActivity extends Activity {
                     handler.postDelayed(hideIndicatorsRunnable, 600);
                     if (!locked) scheduleHide();
                 } else if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    handleTap(v, event.getX());
+                    // A zoom pan that ends under the finger is not a tap.
+                    if (!(zoomScale > 1f && panMoved)) {
+                        handleTap(v, event.getX());
+                    }
                 }
                 return true;
             }
@@ -676,6 +813,13 @@ public class PlayerActivity extends Activity {
             return;
         }
         if (!prepared) return;
+        if (zoomScale > 1f) {
+            // Double-tap while zoomed resets the zoom (2.3), MX-style.
+            resetZoom();
+            Toast.makeText(this, "Zoom reset", Toast.LENGTH_SHORT).show();
+            scheduleHide();
+            return;
+        }
         float w = Math.max(1f, v.getWidth());
         int pos = videoView.getCurrentPosition();
         int dur = videoView.getDuration();
@@ -798,37 +942,70 @@ public class PlayerActivity extends Activity {
     private void cycleAspect() {
         aspectMode = (aspectMode + 1) % ASPECT_NAMES.length;
         applyAspect();
+        // Per-video memory (2.3): this video reopens in this aspect mode.
+        db.setAspectMemory(currentPath, aspectMode);
         Toast.makeText(this, "Aspect: " + ASPECT_NAMES[aspectMode],
                 Toast.LENGTH_SHORT).show();
         scheduleHide();
     }
 
+    /**
+     * Sizes the video view for the current aspect mode, then applies the
+     * pinch-zoom factor (2.3) and the pan offset. With zoom at 1x and no
+     * pan this is exactly the pre-2.3 behaviour: Fit letterboxes inside
+     * the container, Stretch fills it, Crop covers it.
+     */
     private void applyAspect() {
+        if (videoView == null || videoContainer == null) return;
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) videoView.getLayoutParams();
         lp.gravity = Gravity.CENTER;
+        lp.rightMargin = 0;
+        lp.bottomMargin = 0;
         int cw = videoContainer.getWidth();
         int ch = videoContainer.getHeight();
-        if (aspectMode == ASPECT_STRETCH) {
-            videoView.setStretch(true);
+        if (cw <= 0 || ch <= 0) {
+            // Container not measured yet: fill it, re-apply once laid out.
+            videoView.setStretch(aspectMode == ASPECT_STRETCH);
             lp.width = FrameLayout.LayoutParams.MATCH_PARENT;
             lp.height = FrameLayout.LayoutParams.MATCH_PARENT;
-        } else if (aspectMode == ASPECT_CROP && videoWidth > 0 && videoHeight > 0
-                && cw > 0 && ch > 0) {
-            videoView.setStretch(false);
-            float scale = Math.max((float) cw / videoWidth, (float) ch / videoHeight);
-            lp.width = Math.round(videoWidth * scale);
-            lp.height = Math.round(videoHeight * scale);
-        } else {
-            // FIT (also the fallback until the video size is known).
-            videoView.setStretch(false);
-            lp.width = FrameLayout.LayoutParams.MATCH_PARENT;
-            lp.height = FrameLayout.LayoutParams.MATCH_PARENT;
-            if (aspectMode == ASPECT_CROP && (cw <= 0 || ch <= 0)) {
-                videoContainer.post(this::applyAspect);
-            }
+            lp.leftMargin = 0;
+            lp.topMargin = 0;
+            videoView.setLayoutParams(lp);
+            videoContainer.post(this::applyAspect);
+            return;
         }
+        videoView.setStretch(aspectMode == ASPECT_STRETCH);
+        int dw;
+        int dh;
+        if (aspectMode != ASPECT_STRETCH && videoWidth > 0 && videoHeight > 0) {
+            float s = aspectMode == ASPECT_CROP
+                    ? Math.max((float) cw / videoWidth, (float) ch / videoHeight)
+                    : Math.min((float) cw / videoWidth, (float) ch / videoHeight);
+            dw = Math.round(videoWidth * s * zoomScale);
+            dh = Math.round(videoHeight * s * zoomScale);
+        } else {
+            dw = Math.round(cw * zoomScale);
+            dh = Math.round(ch * zoomScale);
+        }
+        // Pan may not push the video further than its own overflow.
+        int maxPanX = Math.max(0, (dw - cw) / 2);
+        int maxPanY = Math.max(0, (dh - ch) / 2);
+        panX = Math.max(-maxPanX, Math.min(maxPanX, panX));
+        panY = Math.max(-maxPanY, Math.min(maxPanY, panY));
+        lp.width = dw;
+        lp.height = dh;
+        lp.leftMargin = Math.round(panX);
+        lp.topMargin = Math.round(panY);
         videoView.setLayoutParams(lp);
+    }
+
+    /** Back to 1x with no pan (new video, or double-tap while zoomed). */
+    private void resetZoom() {
+        zoomScale = 1f;
+        panX = 0f;
+        panY = 0f;
+        applyAspect();
     }
 
     // ------------------------------------------------------------------
@@ -869,6 +1046,7 @@ public class PlayerActivity extends Activity {
             seekIndicator.setVisibility(View.GONE);
             dtIndicator.setVisibility(View.GONE);
             boostBadge.setVisibility(View.GONE);
+            subtitleText.setVisibility(View.GONE);
         }
     }
 
@@ -934,6 +1112,8 @@ public class PlayerActivity extends Activity {
                                     mediaPlayer.selectTrack(indices.get(which));
                                 } catch (Exception ignored) {
                                 }
+                                // Per-video memory (2.3).
+                                db.setAudioTrack(currentPath, indices.get(which));
                                 dialog.dismiss();
                             })
                     .setNegativeButton("Cancel", null)
@@ -968,6 +1148,593 @@ public class PlayerActivity extends Activity {
     }
 
     // ------------------------------------------------------------------
+    // Subtitles (2.3): embedded tracks, external files, settings
+    // ------------------------------------------------------------------
+
+    /** Fills in the TrackInfo indices + labels of one track type. */
+    private void collectTracks(int type, List<Integer> outIndices,
+                               List<String> outLabels) {
+        outIndices.clear();
+        outLabels.clear();
+        if (mediaPlayer == null) return;
+        MediaPlayer.TrackInfo[] infos;
+        try {
+            infos = mediaPlayer.getTrackInfo();
+        } catch (Exception e) {
+            return;
+        }
+        if (infos == null) return;
+        int n = 0;
+        for (int i = 0; i < infos.length; i++) {
+            if (infos[i].getTrackType() == type) {
+                n++;
+                outIndices.add(i);
+                String lang = infos[i].getLanguage();
+                String label = (type == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO
+                        ? "Audio " : "Subtitle ") + n;
+                if (lang != null && !lang.isEmpty() && !"und".equals(lang)) {
+                    label += " — " + lang;
+                }
+                outLabels.add(label);
+            }
+        }
+    }
+
+    /** The subtitle button's menu: Off, embedded tracks, external file. */
+    private void showSubtitleMenu() {
+        List<String> labels = new ArrayList<>();
+        List<Integer> actions = new ArrayList<>();
+        List<Integer> actionTracks = new ArrayList<>();
+
+        boolean anyActive = extCues != null || embeddedSubActive;
+        labels.add("Off" + (!anyActive ? " ✓" : ""));
+        actions.add(0);
+        actionTracks.add(-1);
+
+        List<Integer> embIdx = new ArrayList<>();
+        List<String> embLabels = new ArrayList<>();
+        collectTracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT,
+                embIdx, embLabels);
+        int selected = -1;
+        if (mediaPlayer != null) {
+            try {
+                selected = mediaPlayer.getSelectedTrack(
+                        MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT);
+            } catch (Exception ignored) {
+            }
+        }
+        for (int i = 0; i < embIdx.size(); i++) {
+            boolean active = extCues == null && embeddedSubActive
+                    && selected == embIdx.get(i);
+            labels.add(embLabels.get(i) + (active ? " ✓" : ""));
+            actions.add(1);
+            actionTracks.add(embIdx.get(i));
+        }
+
+        if (extCues != null) {
+            labels.add("External subtitle file ✓ — remove");
+            actions.add(4);
+            actionTracks.add(-1);
+        }
+        labels.add("Load subtitle file…");
+        actions.add(2);
+        actionTracks.add(-1);
+        labels.add("Subtitle settings…");
+        actions.add(3);
+        actionTracks.add(-1);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitles")
+                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                    int action = actions.get(which);
+                    if (action == 0) {
+                        subtitleOff();
+                    } else if (action == 1) {
+                        selectEmbeddedSubtitle(actionTracks.get(which));
+                    } else if (action == 2) {
+                        pickSubtitleFile();
+                    } else if (action == 3) {
+                        showSubtitleSettings();
+                    } else if (action == 4) {
+                        clearExternalSubtitles();
+                        db.setSubMemory(currentPath, -1, null);
+                        Toast.makeText(PlayerActivity.this,
+                                "External subtitle removed",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                    scheduleHide();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        scheduleHide();
+    }
+
+    private void subtitleOff() {
+        clearExternalSubtitles();
+        deselectEmbeddedSubtitle();
+        embeddedSubActive = false;
+        if (subtitleText != null) subtitleText.setVisibility(View.GONE);
+        db.setSubMemory(currentPath, -1, null);
+    }
+
+    private void selectEmbeddedSubtitle(int trackIndex) {
+        if (mediaPlayer == null) return;
+        clearExternalSubtitles();
+        try {
+            mediaPlayer.selectTrack(trackIndex);
+            embeddedSubActive = true;
+        } catch (Exception ignored) {
+        }
+        db.setSubMemory(currentPath, trackIndex, null);
+    }
+
+    private void deselectEmbeddedSubtitle() {
+        if (mediaPlayer == null) return;
+        try {
+            int sel = mediaPlayer.getSelectedTrack(
+                    MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT);
+            if (sel >= 0) mediaPlayer.deselectTrack(sel);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void clearExternalSubtitles() {
+        extCues = null;
+        extSubSource = null;
+        lastCueIndex = -1;
+        if (subtitleText != null) subtitleText.setVisibility(View.GONE);
+    }
+
+    /** Embedded timed text arrives here and shares the subtitle line. */
+    private void onEmbeddedTimedText(TimedText text) {
+        if (subtitleText == null || extCues != null || !embeddedSubActive) {
+            return;
+        }
+        String t = text == null ? null : text.getText();
+        if (t == null || t.trim().isEmpty()) {
+            subtitleText.setVisibility(View.GONE);
+        } else {
+            subtitleText.setText(t.trim());
+            subtitleText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    // -- External subtitle files --
+
+    private void pickSubtitleFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "text/plain", "text/vtt", "application/x-subrip", "text/x-ssa"});
+        try {
+            startActivityForResult(intent, REQ_PICK_SUBTITLE);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker available",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode,
+                                    Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_SUBTITLE || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            // Keep read access across restarts so the per-video memory
+            // of this subtitle keeps working.
+            getContentResolver().takePersistableUriPermission(uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+            // A non-persistable grant still lets us read it this session.
+        }
+        loadExternalSubtitle(uri.toString(), true, false);
+        scheduleHide();
+    }
+
+    /**
+     * Reads and parses a subtitle file off the UI thread, then makes it
+     * the active subtitle. {@code source} is a content:// URI or an
+     * absolute file path. When {@code remember} is set, the choice is
+     * stored as this video's subtitle memory; {@code silent} suppresses
+     * the failure toast (auto-loads from memory / sidecar files).
+     */
+    private void loadExternalSubtitle(final String source,
+                                      final boolean remember,
+                                      final boolean silent) {
+        final String forPath = currentPath;
+        final int seq = ++subLoadSeq;
+        new Thread(() -> {
+            byte[] bytes = null;
+            try {
+                InputStream in;
+                if (source.startsWith("content://")
+                        || source.startsWith("file://")) {
+                    in = getContentResolver().openInputStream(Uri.parse(source));
+                } else {
+                    in = new FileInputStream(new File(source));
+                }
+                if (in != null) {
+                    try {
+                        bytes = readAllBytes(in);
+                    } finally {
+                        in.close();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            final List<Subtitles.Cue> cues =
+                    bytes == null ? null : Subtitles.parse(bytes);
+            handler.post(() -> {
+                if (seq != subLoadSeq || isFinishing() || currentPath == null
+                        || !currentPath.equals(forPath)) {
+                    return; // a newer video (or load) superseded this one
+                }
+                if (cues == null || cues.isEmpty()) {
+                    if (!silent) {
+                        Toast.makeText(PlayerActivity.this,
+                                "Could not read subtitle file",
+                                Toast.LENGTH_SHORT).show();
+                    } else if (remember) {
+                        // A remembered subtitle that vanished: forget it
+                        // quietly instead of failing on every open.
+                        db.setSubMemory(currentPath, -2, null);
+                    }
+                    return;
+                }
+                // An external file wins over any embedded track.
+                deselectEmbeddedSubtitle();
+                embeddedSubActive = false;
+                extCues = cues;
+                extSubSource = source;
+                lastCueIndex = -1;
+                if (remember) {
+                    db.setSubMemory(currentPath, -1, source);
+                }
+                if (!silent) {
+                    Toast.makeText(PlayerActivity.this,
+                            "Subtitle loaded (" + cues.size() + " lines)",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        }, "vyron-subs").start();
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[32 * 1024];
+        int n;
+        int total = 0;
+        while ((n = in.read(buf)) != -1) {
+            total += n;
+            if (total > 8 * 1024 * 1024) {
+                throw new Exception("subtitle file too large");
+            }
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Auto-load: a subtitle file with the video's own base name sitting
+     * in the same folder (.srt first, then .vtt, .ass, .ssa). Only for
+     * local files, and only when the user never chose a subtitle for
+     * this video — the choice is not written to the database, it is
+     * simply re-derived on every open.
+     */
+    private void trySidecarSubtitles() {
+        if (currentPath == null || currentPath.startsWith("http")
+                || currentPath.startsWith("content:")) {
+            return;
+        }
+        File video = new File(currentPath);
+        if (!video.isFile() || video.getParentFile() == null) return;
+        String name = video.getName();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String[] exts = {".srt", ".vtt", ".ass", ".ssa"};
+        for (String ext : exts) {
+            File sf = new File(video.getParentFile(), base + ext);
+            if (sf.isFile() && sf.canRead()) {
+                loadExternalSubtitle(sf.getAbsolutePath(), false, true);
+                return;
+            }
+        }
+    }
+
+    // -- Per-video memory --
+
+    /**
+     * Reads this video's remembered aspect / tracks / subtitle from the
+     * database and sets up everything that does not need a prepared
+     * player yet. Called from loadItem, before setVideoURI.
+     */
+    private void restorePerVideoMemory() {
+        subLoadSeq++; // invalidate any load still running for the last video
+        clearExternalSubtitles();
+        embeddedSubActive = false;
+        pendingAudioTrack = -1;
+        pendingSubTrack = -2;
+        pendingSubUri = null;
+        VyronDb.State st = db.getState(currentPath);
+        if (st != null) {
+            pendingAudioTrack = st.audioTrack;
+            pendingSubTrack = st.subTrack;
+            pendingSubUri = st.subUri;
+            aspectMode = st.aspect >= 0 && st.aspect < ASPECT_NAMES.length
+                    ? st.aspect : ASPECT_FIT;
+        } else {
+            aspectMode = ASPECT_FIT;
+        }
+        resetZoom();
+        cachedFrameMs = 0;
+        applyAspect();
+        if (pendingSubUri != null) {
+            loadExternalSubtitle(pendingSubUri, true, true);
+        } else if (pendingSubTrack == -2) {
+            trySidecarSubtitles();
+        }
+    }
+
+    /** Applies the remembered embedded tracks once the player is ready. */
+    private void restoreTrackMemory(MediaPlayer mp) {
+        if (pendingSubUri == null && pendingSubTrack >= 0) {
+            try {
+                mp.selectTrack(pendingSubTrack);
+                embeddedSubActive = true;
+            } catch (Exception ignored) {
+            }
+        }
+        if (pendingAudioTrack >= 0) {
+            try {
+                mp.selectTrack(pendingAudioTrack);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    // -- Rendering --
+
+    /** Shows the external cue covering the given playback position. */
+    private void updateSubtitle(int pos) {
+        if (extCues == null || subtitleText == null) return;
+        long t = (long) pos - AppSettings.subDelayMs(this);
+        int idx = Subtitles.indexAt(extCues, t);
+        if (idx == lastCueIndex) return;
+        lastCueIndex = idx;
+        if (idx < 0) {
+            subtitleText.setVisibility(View.GONE);
+        } else {
+            subtitleText.setText(renderCueText(extCues.get(idx).text));
+            subtitleText.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** Renders the parser's preserved <i>/<b>/<u> markers as spans. */
+    private CharSequence renderCueText(String raw) {
+        if (raw == null) return "";
+        if (!raw.contains("<")) return raw;
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        int italicStart = -1;
+        int boldStart = -1;
+        int underStart = -1;
+        int i = 0;
+        while (i < raw.length()) {
+            if (raw.startsWith("<i>", i)) {
+                if (italicStart < 0) italicStart = out.length();
+                i += 3;
+            } else if (raw.startsWith("</i>", i)) {
+                if (italicStart >= 0) {
+                    out.setSpan(new StyleSpan(Typeface.ITALIC), italicStart,
+                            out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    italicStart = -1;
+                }
+                i += 4;
+            } else if (raw.startsWith("<b>", i)) {
+                if (boldStart < 0) boldStart = out.length();
+                i += 3;
+            } else if (raw.startsWith("</b>", i)) {
+                if (boldStart >= 0) {
+                    out.setSpan(new StyleSpan(Typeface.BOLD), boldStart,
+                            out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    boldStart = -1;
+                }
+                i += 4;
+            } else if (raw.startsWith("<u>", i)) {
+                if (underStart < 0) underStart = out.length();
+                i += 3;
+            } else if (raw.startsWith("</u>", i)) {
+                if (underStart >= 0) {
+                    out.setSpan(new UnderlineSpan(), underStart,
+                            out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    underStart = -1;
+                }
+                i += 4;
+            } else {
+                out.append(raw.charAt(i));
+                i++;
+            }
+        }
+        if (italicStart >= 0) {
+            out.setSpan(new StyleSpan(Typeface.ITALIC), italicStart,
+                    out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (boldStart >= 0) {
+            out.setSpan(new StyleSpan(Typeface.BOLD), boldStart,
+                    out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (underStart >= 0) {
+            out.setSpan(new UnderlineSpan(), underStart,
+                    out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return out;
+    }
+
+    private void applySubtitleStyle() {
+        if (subtitleText == null) return;
+        subtitleText.setTextSize(AppSettings.subSizeSp(this));
+        subtitleText.setTextColor(AppSettings.subColorValue(this));
+        subtitleText.setBackgroundColor(AppSettings.subBgValue(this));
+        float d = getResources().getDisplayMetrics().density;
+        int padH = Math.round(10 * d);
+        int padV = Math.round(4 * d);
+        subtitleText.setPadding(padH, padV, padH, padV);
+        subtitleText.setShadowLayer(3f, 0f, 1.5f, 0xCC000000);
+    }
+
+    // -- Subtitle settings --
+
+    private interface IntChoice {
+        void pick(int value);
+    }
+
+    private void pickSubSetting(String title, String[] labels, int checked,
+                                IntChoice choice) {
+        new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    choice.pick(which);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showSubtitleSettings() {
+        String[] rows = {
+                "Text size: " + AppSettings.SUB_SIZE_LABELS[AppSettings.subSize(this)],
+                "Text color: " + AppSettings.SUB_COLOR_LABELS[AppSettings.subColor(this)],
+                "Background: " + AppSettings.SUB_BG_LABELS[AppSettings.subBg(this)],
+                "Delay: " + formatDelay(AppSettings.subDelayMs(this))
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitle settings")
+                .setItems(rows, (dialog, which) -> {
+                    if (which == 0) {
+                        pickSubSetting("Text size", AppSettings.SUB_SIZE_LABELS,
+                                AppSettings.subSize(this), v -> {
+                                    AppSettings.setSubSize(PlayerActivity.this, v);
+                                    applySubtitleStyle();
+                                });
+                    } else if (which == 1) {
+                        pickSubSetting("Text color", AppSettings.SUB_COLOR_LABELS,
+                                AppSettings.subColor(this), v -> {
+                                    AppSettings.setSubColor(PlayerActivity.this, v);
+                                    applySubtitleStyle();
+                                });
+                    } else if (which == 2) {
+                        pickSubSetting("Background", AppSettings.SUB_BG_LABELS,
+                                AppSettings.subBg(this), v -> {
+                                    AppSettings.setSubBg(PlayerActivity.this, v);
+                                    applySubtitleStyle();
+                                });
+                    } else {
+                        showSubDelayDialog();
+                    }
+                })
+                .setNegativeButton("Back", null)
+                .show();
+        scheduleHide();
+    }
+
+    private void showSubDelayDialog() {
+        int step = 500;
+        int count = (2 * AppSettings.SUB_DELAY_MAX_MS) / step + 1;
+        String[] labels = new String[count];
+        for (int i = 0; i < count; i++) {
+            labels[i] = formatDelay(i * step - AppSettings.SUB_DELAY_MAX_MS);
+        }
+        int checked = (AppSettings.subDelayMs(this)
+                + AppSettings.SUB_DELAY_MAX_MS) / step;
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitle delay")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    AppSettings.setSubDelayMs(PlayerActivity.this,
+                            which * step - AppSettings.SUB_DELAY_MAX_MS);
+                    lastCueIndex = -1; // re-render with the new timing
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** "+0.5s" / "-1.0s" / "0.0s" — positive means subtitles come later. */
+    private static String formatDelay(int ms) {
+        if (ms == 0) return "0.0s";
+        return String.format(Locale.US, "%+.1fs", ms / 1000.0f);
+    }
+
+    // ------------------------------------------------------------------
+    // Frame step (2.3)
+    // ------------------------------------------------------------------
+
+    /** Steps one frame while paused (seeking to the frame boundary). */
+    private void frameStep(int direction) {
+        if (!prepared) return;
+        if (videoView.isPlaying()) {
+            videoView.pause();
+            updatePlayPauseIcon();
+        }
+        int target = videoView.getCurrentPosition() + direction * frameStepMs();
+        int dur = videoView.getDuration();
+        if (target < 0) target = 0;
+        if (dur > 0 && target > dur) target = dur;
+        videoView.seekTo(target);
+        showDtIndicator(direction > 0 ? "+1 frame" : "−1 frame", target);
+        scheduleHide();
+    }
+
+    /**
+     * Frame duration of the current video from its capture frame rate
+     * (MediaMetadataRetriever), defaulting to 1/30s. Cached per video.
+     * Note the step itself is a MediaPlayer seek, so it lands on the
+     * closest position the decoder can reach.
+     */
+    private int frameStepMs() {
+        if (cachedFrameMs > 0) return cachedFrameMs;
+        int ms = 33;
+        MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+        try {
+            boolean hasSource = false;
+            String uriStr = qIndex < qUris.size() ? qUris.get(qIndex) : null;
+            if (uriStr != null && uriStr.startsWith("content://")) {
+                retriever.setDataSource(this, Uri.parse(uriStr));
+                hasSource = true;
+            } else if (currentPath != null
+                    && currentPath.startsWith("content://")) {
+                retriever.setDataSource(this, Uri.parse(currentPath));
+                hasSource = true;
+            } else if (currentPath != null && !currentPath.startsWith("http")) {
+                retriever.setDataSource(currentPath);
+                hasSource = true;
+            }
+            if (hasSource) {
+                String fps = retriever.extractMetadata(
+                        MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE);
+                if (fps != null) {
+                    float f = Float.parseFloat(fps.trim());
+                    if (f >= 1f && f <= 240f) {
+                        ms = Math.max(4, Math.round(1000f / f));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Unreadable metadata: keep the 1/30s default.
+        } finally {
+            try {
+                retriever.release();
+            } catch (Exception ignored) {
+            }
+        }
+        cachedFrameMs = ms;
+        return ms;
+    }
+
+    // ------------------------------------------------------------------
     // Overflow menu / speed dialog
     // ------------------------------------------------------------------
 
@@ -982,6 +1749,12 @@ public class PlayerActivity extends Activity {
         menu.getMenu().add(0, 6, 0, "Shuffle (" + (shuffle ? "On" : "Off") + ")");
         menu.getMenu().add(0, 7, 0, abLoopLabel());
         menu.getMenu().add(0, 8, 0, favCurrent ? "Remove from favorites" : "Add to favorites");
+        menu.getMenu().add(0, 9, 0, "Frame step forward");
+        menu.getMenu().add(0, 10, 0, "Frame step back");
+        if (zoomScale > 1f) {
+            menu.getMenu().add(0, 11, 0,
+                    "Zoom (" + Math.round(zoomScale * 100f) + "%) — reset");
+        }
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -1017,6 +1790,17 @@ public class PlayerActivity extends Activity {
                     db.setFavorite(currentPath, favCurrent);
                     Toast.makeText(this, favCurrent ? "Added to favorites"
                             : "Removed from favorites", Toast.LENGTH_SHORT).show();
+                    scheduleHide();
+                    return true;
+                case 9:
+                    frameStep(1);
+                    return true;
+                case 10:
+                    frameStep(-1);
+                    return true;
+                case 11:
+                    resetZoom();
+                    Toast.makeText(this, "Zoom reset", Toast.LENGTH_SHORT).show();
                     scheduleHide();
                     return true;
                 default:

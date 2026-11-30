@@ -17,6 +17,8 @@ import java.util.Map;
  * Tables:
  *   play_state(path PK, position, duration, play_count, last_played,
  *              favorite, completed) — one row per video ever played/starred.
+ *              Since DB v2 it also carries the per-video player memory:
+ *              audio_track, sub_track, sub_uri, aspect (see State).
  *   playlists(id PK, name, created)
  *   playlist_items(playlist_id, path, sort_order)
  *   url_history(url PK, last_played) — Network tab stream history.
@@ -31,7 +33,7 @@ public class VyronDb extends SQLiteOpenHelper {
     public static final String LEGACY_PREFS = "positions";
 
     private static final String DB_NAME = "vyron.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static class State {
         public long position = 0;
@@ -40,6 +42,19 @@ public class VyronDb extends SQLiteOpenHelper {
         public long lastPlayed = 0;
         public boolean favorite = false;
         public boolean completed = false;
+        /** Remembered embedded audio track (MediaPlayer TrackInfo index);
+         *  -1 = never chosen, keep the player's default. */
+        public int audioTrack = -1;
+        /** Remembered subtitle choice: -2 = never chosen (sidecar
+         *  auto-load may apply), -1 = subtitles off (or an external file,
+         *  see subUri), >= 0 = embedded timed-text TrackInfo index. */
+        public int subTrack = -2;
+        /** Remembered external subtitle source (content:// URI from the
+         *  file picker, or an absolute file path); null = none. When set,
+         *  it wins over subTrack. */
+        public String subUri = null;
+        /** Remembered aspect mode (0 Fit, 1 Stretch, 2 Crop); -1 = unset. */
+        public int aspect = -1;
     }
 
     public static class Playlist {
@@ -77,7 +92,11 @@ public class VyronDb extends SQLiteOpenHelper {
                 + "play_count INTEGER NOT NULL DEFAULT 0,"
                 + "last_played INTEGER NOT NULL DEFAULT 0,"
                 + "favorite INTEGER NOT NULL DEFAULT 0,"
-                + "completed INTEGER NOT NULL DEFAULT 0)");
+                + "completed INTEGER NOT NULL DEFAULT 0,"
+                + "audio_track INTEGER NOT NULL DEFAULT -1,"
+                + "sub_track INTEGER NOT NULL DEFAULT -2,"
+                + "sub_uri TEXT,"
+                + "aspect INTEGER NOT NULL DEFAULT -1)");
         db.execSQL("CREATE TABLE playlists("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "name TEXT NOT NULL,"
@@ -94,7 +113,18 @@ public class VyronDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1: nothing to migrate yet.
+        if (oldVersion < 2) {
+            // 2.3: per-video player memory columns on play_state. The
+            // defaults match the "never chosen" sentinels on State, so
+            // existing rows keep behaving exactly as before.
+            db.execSQL("ALTER TABLE play_state"
+                    + " ADD COLUMN audio_track INTEGER NOT NULL DEFAULT -1");
+            db.execSQL("ALTER TABLE play_state"
+                    + " ADD COLUMN sub_track INTEGER NOT NULL DEFAULT -2");
+            db.execSQL("ALTER TABLE play_state ADD COLUMN sub_uri TEXT");
+            db.execSQL("ALTER TABLE play_state"
+                    + " ADD COLUMN aspect INTEGER NOT NULL DEFAULT -1");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -109,11 +139,16 @@ public class VyronDb extends SQLiteOpenHelper {
         s.lastPlayed = c.getLong(3);
         s.favorite = c.getInt(4) != 0;
         s.completed = c.getInt(5) != 0;
+        s.audioTrack = c.getInt(6);
+        s.subTrack = c.getInt(7);
+        s.subUri = c.isNull(8) ? null : c.getString(8);
+        s.aspect = c.getInt(9);
         return s;
     }
 
     private static final String STATE_COLS =
-            "position,duration,play_count,last_played,favorite,completed";
+            "position,duration,play_count,last_played,favorite,completed,"
+                    + "audio_track,sub_track,sub_uri,aspect";
 
     /** Returns the state for a path, or null if the video was never touched. */
     public State getState(String path) {
@@ -141,6 +176,10 @@ public class VyronDb extends SQLiteOpenHelper {
                 s.lastPlayed = c.getLong(4);
                 s.favorite = c.getInt(5) != 0;
                 s.completed = c.getInt(6) != 0;
+                s.audioTrack = c.getInt(7);
+                s.subTrack = c.getInt(8);
+                s.subUri = c.isNull(9) ? null : c.getString(9);
+                s.aspect = c.getInt(10);
                 out.put(path, s);
             }
         }
@@ -196,6 +235,45 @@ public class VyronDb extends SQLiteOpenHelper {
     public boolean isFavorite(String path) {
         State s = getState(path);
         return s != null && s.favorite;
+    }
+
+    // ------------------------------------------------------------------
+    // Per-video player memory (2.3): audio track, subtitle choice and
+    // aspect mode, restored by the player when the video is reopened.
+    // Like favorites, this memory survives "Clear playback history".
+    // ------------------------------------------------------------------
+
+    public void setAudioTrack(String path, int trackIndex) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        ContentValues v = new ContentValues();
+        v.put("audio_track", trackIndex);
+        db.update("play_state", v, "path=?", new String[]{path});
+    }
+
+    /** subUri != null means an external subtitle file is the choice. */
+    public void setSubMemory(String path, int subTrack, String subUri) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        ContentValues v = new ContentValues();
+        v.put("sub_track", subTrack);
+        if (subUri == null) {
+            v.putNull("sub_uri");
+        } else {
+            v.put("sub_uri", subUri);
+        }
+        db.update("play_state", v, "path=?", new String[]{path});
+    }
+
+    public void setAspectMemory(String path, int aspect) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        ContentValues v = new ContentValues();
+        v.put("aspect", aspect);
+        db.update("play_state", v, "path=?", new String[]{path});
     }
 
     /**
