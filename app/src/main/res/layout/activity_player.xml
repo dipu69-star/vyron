@@ -150,11 +150,12 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top bar -->
+        <!-- Top bar: no background panel (2.7) — the title and icons
+             float directly over the video; the title carries a soft
+             text shadow for readability. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/player_glass_top"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="8dp"
@@ -178,6 +179,10 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:shadowColor="#CC000000"
+                android:shadowDx="0"
+                android:shadowDy="1.5"
+                android:shadowRadius="3"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
 
@@ -196,6 +201,14 @@
                 android:background="?android:attr/selectableItemBackgroundBorderless"
                 android:contentDescription="Subtitles"
                 android:src="@drawable/ic_subtitle" />
+
+            <ImageButton
+                android:id="@+id/btn_background"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Play in background"
+                android:src="@drawable/ic_background_play" />
 
             <ImageButton
                 android:id="@+id/btn_more"
@@ -222,11 +235,12 @@
                 android:src="@android:drawable/ic_media_pause" />
         </FrameLayout>
 
-        <!-- Bottom controls -->
+        <!-- Bottom controls: no background panel (2.7) — buttons,
+             seek bar and time labels float directly over the video;
+             the text elements carry a soft shadow for readability. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/player_glass_bottom"
             android:orientation="vertical"
             android:paddingStart="10dp"
             android:paddingTop="18dp"
@@ -262,6 +276,10 @@
                     android:layout_height="wrap_content"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:padding="10dp"
+                    android:shadowColor="#CC000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="3"
                     android:text="1.0×"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp"
@@ -348,6 +366,10 @@
                     android:id="@+id/time_current"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:shadowColor="#CC000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="3"
                     android:text="0:00"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp" />
@@ -367,6 +389,10 @@
                     android:id="@+id/time_total"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:shadowColor="#CC000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="3"
                     android:text="0:00"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp" />
