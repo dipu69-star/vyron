@@ -5,7 +5,8 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.5 (versionCode 9) — Phase 5 of the premium-player roadmap
+- **Version:** 2.6 (versionCode 10) — Phase 6, the final feature phase of
+  the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -234,26 +235,105 @@ and per-video resume.
   Settings always stay). Applied immediately and persisted; hiding
   every optional tab still leaves a working Home/Settings nav.
 
-## Phase status (honest)
+## What's in 2.6 (Phase 6 — final feature phase)
 
-Phases 1 and 2 above are complete and shipped in 2.0 / 2.1; 2.2 adds the
-new logo and the update checker; 2.3 adds the subtitle engine,
-per-video track/aspect memory, pinch zoom and frame stepping; 2.4
-adds FTP/WebDAV browsing with proxied playback, background audio
-with a mini player, per-video speed memory and settings
-export/import; 2.5 adds Jellyfin, local web share, the app lock and
-tab visibility. Planned for later phases of the premium spec, **not**
-in this build yet: SMB browsing, and ASS subtitle styling (ASS is
-plain text for now — see above). Nothing in the app pretends these
-exist — there are no placeholder buttons.
+- **Subtitle font import** — Subtitle settings → Font shows the
+  current choice (Default or the imported font's name) and offers
+  **Import font…** for a `.ttf`/`.otf` file picked through the
+  system file picker. The file is copied into the app's private
+  storage, so it keeps working even if the original is moved or
+  deleted; it is validated by extension, by its font magic bytes,
+  and by an actual platform typeface load before it is accepted —
+  a bad file is rejected and the previous font stays active. The
+  imported font applies immediately to the subtitle line, for
+  external subtitle files and embedded timed-text tracks alike
+  (both render on the same view). **Use default font** switches
+  back. If the stored font file is ever missing or corrupt, the
+  player quietly falls back to the default typeface.
+- **Background play, fixed and automatic** — the background
+  service was hardened end to end: data sources are opened with
+  the service's own context (MediaStore `content://` videos no
+  longer fail silently), the foreground notification is promoted
+  with the correct media type, and any playback failure now
+  surfaces as an on-screen message instead of the service dying
+  quietly. New Settings toggle **Background play** (on by
+  default): leave the player with Home or by switching apps
+  while a video is playing and the audio keeps going in the
+  background automatically, with a "Playing in background"
+  confirmation; reopening the player picks the video back up at
+  the exact position. The ⋮ menu item still starts background
+  play manually.
+- **Glass interface** — a frosted-glass redesign in the REX
+  Player design language: a floating pill bottom bar (dark
+  glass, the active tab in an accent pill with icon + label),
+  Settings rebuilt as grouped rounded cards with an icon,
+  title and description per row, a bold title bar with round
+  search/settings actions, fully rounded pill search fields,
+  and library/folder rows as soft glass cards with metadata
+  chips. The glass is faked with translucent colour, gradients
+  and hairline strokes only — no real-time blur anywhere — so
+  scrolling stays smooth on low-end phones. Dark and Light
+  themes and all three accents were updated together.
+- **Season effects** — Settings → Appearance → **Season
+  effects**: Auto / Winter / Summer / Off. Winter is gentle
+  falling snow, Summer is slow rising embers, drawn by one
+  lightweight overlay on the library screens only (never over
+  video): at most 36 particles, all preallocated, animating
+  only while the app is in front. Auto follows the Bangladesh
+  seasons (winter November–February, summer otherwise).
+- **Settings audit** — every setting in the app was traced from
+  the switch that writes it to the code that reads it, and each
+  one was confirmed to change real behaviour (theme, accent,
+  season effects, default speed, seek duration, auto-play
+  next, resume, background play, tab visibility, view/sort,
+  subtitle size/colour/background/delay/font, app lock,
+  update checks, backup/restore). The backup format also
+  carries the newer choices (tab visibility, background play,
+  season effects) from this release.
+- **Regression pass** — the desktop test suites for the subtitle
+  parser, the 2.4 network/proxy code and the 2.5 additions
+  (PIN lock, web share, Jellyfin, QR) were re-run against the 2.6
+  sources, and the database migration chain v1 → v4 was
+  re-verified by simulation (2.6 changes no schema).
+
+## Phase status (honest) — final
+
+All six phases are complete and shipped: 2.0 (architecture, five
+tabs, library, full player), 2.1 (playlists, Shorts, file
+operations, themes), 2.2 (new logo, update checker), 2.3 (subtitle
+engine, per-video track/aspect memory, pinch zoom, frame
+stepping), 2.4 (FTP/WebDAV with proxied playback, background
+audio with mini player, per-video speed memory, settings
+export/import), 2.5 (Jellyfin, local web share, app lock, tab
+visibility) and 2.6 (subtitle font import, background-play fix
+with automatic handoff, the glass interface, season effects
+and a full settings audit).
+
+Three spec items are **intentionally absent rather than faked**,
+all for the same root reason — this build uses Android framework
+APIs only, and the environment VYRON is built in cannot fetch
+any third-party library:
+
+- **SMB/CIFS browsing** — there is no SMB client in the Android
+  framework, no protocol library can be fetched here, and a
+  from-scratch SMB2 client is not something that could be shipped
+  reliably. FTP, WebDAV and Jellyfin cover network playback
+  instead. No menu or button anywhere hints that SMB exists.
+- **libmpv playback engine** — libmpv is a native third-party
+  library, unavailable for the same reason. Playback uses
+  Android's native MediaPlayer/VideoView engine throughout.
+- **ASS/SSA subtitle styling** — ASS/SSA files are parsed and
+  shown as plain text (timing and text are real; positioning,
+  colours and karaoke effects are not rendered), as documented
+  in the 2.3 section above.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.5 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 — same package, same signing
-key, your resume positions are migrated and the database upgrades itself
-in place (schema v4 adds the Jellyfin sign-in cache columns).
+sources" for your browser/file manager when Android asks). 2.6 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 — same package, same
+signing key, your resume positions are migrated and the database upgrades
+itself in place (schema v4, unchanged since 2.5).
 
 ## How to build
 
