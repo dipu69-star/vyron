@@ -5,14 +5,17 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.1 (versionCode 15) — the universal-format
-  release: a second playback engine (LibVLC, the VLC core) is
-  bundled in the app, so MKV, AVI, FLV, 10-bit and other files
-  the phone's own decoder cannot play now play inside VYRON.
-  Plus a Music tab with a vinyl-style audio player, SMB shares,
-  smart collections with a duplicate finder, seekbar thumbnail
-  previews, a popup mini player and a cleaner, slimmer player
-  interface with an optional Minimal UI mode
+- **Version:** 3.2 (versionCode 16) — adds working **Video
+  Filters** (brightness / contrast / saturation) in VLC mode,
+  through the VLC engine's built-in adjust filter. On top of
+  3.1, the universal-format release: a second playback engine
+  (LibVLC, the VLC core) is bundled in the app, so MKV, AVI,
+  FLV, 10-bit and other files the phone's own decoder cannot
+  play now play inside VYRON. Plus a Music tab with a
+  vinyl-style audio player, SMB shares, smart collections with
+  a duplicate finder, seekbar thumbnail previews, a popup mini
+  player and a cleaner, slimmer player interface with an
+  optional Minimal UI mode
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs plus one bundled library —
   LibVLC 3.6.4 (the official VLC engine, `org.videolan.android:libvlc-all`),
@@ -549,14 +552,45 @@ interface was redesigned, following Md's concept mockup.
   item menu there), the list adapter renders selection state, a
   Select-all button was added, and a wrong-queue bug in the
   folders selection bar was fixed.
-- **Deliberately not included** — **video Filters** (brightness /
-  contrast / saturation as *video* adjustments): LibVLC's Android
-  Java API exposes no video-adjust controls (verified against the
-  library itself), so there is no Filters UI rather than a fake
-  one. The brightness gesture remains window brightness, as in
-  every previous version.
+- **Video Filters arrived in 3.2** — brightness / contrast /
+  saturation sliders in the player settings (VLC mode), driven
+  through the VLC engine's built-in adjust filter. (In 3.1 they
+  were deliberately not included: LibVLC's Android Java API
+  exposes no video-adjust controls, and there was no Filters UI
+  rather than a fake one. The filter module itself turned out
+  to be compiled into the engine and reachable through media
+  options — see the 3.2 section.) The brightness gesture remains
+  window brightness, as in every previous version.
 
-## Phase status (honest) — updated for 3.1
+## What's in 3.2 (video filters)
+
+A single-feature release on top of 3.1 — everything else is
+unchanged.
+
+- **Video filters (VLC mode)** — the player settings sheet gains
+  a **Video filters** row beside Audio delay (shown only in VLC
+  mode, like the delay). It opens brightness / contrast /
+  saturation sliders, displayed as percents of the neutral
+  value: brightness and contrast run 0–200%, saturation
+  0–300%, and 100% is untouched. A Reset button returns all
+  three to 100%.
+- **How it works** — LibVLC's Java API exposes no video-adjust
+  calls, but the engine's **adjust** video filter is compiled
+  into the bundled library (verified in the binary), so VYRON
+  drives it through media options (`:video-filter=adjust` plus
+  `:brightness=` / `:contrast=` / `:saturation=` for each value
+  that leaves 100%). At all-default values no filter is added
+  to the chain at all.
+- **Live application** — values persist per-app; releasing a
+  slider while a video plays reloads the media at the current
+  position (the same mechanism as the subtitle style change),
+  so the new picture is visible immediately. While paused, the
+  values apply to the next VLC media.
+- **Framework mode** — the framework engine has no equivalent
+  filter, so the row simply does not appear there; nothing is
+  faked.
+
+## Phase status (honest) — updated for 3.2
 
 All six phases are complete and shipped: 2.0 (architecture, five
 tabs, library, full player), 2.1 (playlists, Shorts, file
@@ -585,16 +619,20 @@ leave out, by bundling the official LibVLC engine:
   engine they are still shown as plain text (timing and text
   real; styling not rendered), as documented in the 2.3 section.
 
-The one feature still intentionally absent rather than faked is
-**video Filters** — LibVLC's Android Java API exposes no
-video-adjust controls (verified against the library), so VYRON
-shows no Filters UI.
+3.2 then closed the last gap: **video Filters** are present in
+VLC mode (brightness / contrast / saturation sliders in the
+player settings), applied through the engine's built-in adjust
+filter via media options — LibVLC's Java API still exposes no
+video-adjust controls, but the filter module is compiled into
+the bundled library (verified in the binary) and honours the
+options. The framework engine has no equivalent, so the
+controls appear only in VLC mode.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 3.1 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 — same package, same
+sources" for your browser/file manager when Android asks). 3.2 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 / 2.5 / 2.6 / 2.7 / 2.8 / 2.9 / 3.0 / 3.1 — same package, same
 signing key, your resume positions are migrated and the database upgrades
 itself in place (schema v4, unchanged since 2.5). Note the 3.1 APK is
 ~43 MB (the bundled VLC engine); earlier versions were ~0.3 MB.

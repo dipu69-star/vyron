@@ -1041,6 +1041,7 @@ public class PlayerActivity extends Activity {
         vlcSurface.setVisibility(View.VISIBLE);
         applyAspect();
         applyVlcSubtitleStyle();
+        applyVlcFilters();
         vlc.play(uriStr, subPath, vlcOptions, startMs);
         // The per-app delays live on the VLC player (3.1): subtitle
         // delay mirrors the framework renderer's setting; the audio
@@ -1077,6 +1078,45 @@ public class PlayerActivity extends Activity {
                 engPosition());
         vlc.setSpuDelay(AppSettings.subDelayMs(this) * 1000L);
         vlc.setAudioDelay(AppSettings.audioDelayMs(this) * 1000L);
+    }
+
+    /** Pushes the shared video-filter values into the VLC engine. */
+    private void applyVlcFilters() {
+        if (vlc == null) return;
+        vlc.setVideoFilters(
+                AppSettings.filterBrightnessPct(this) / 100f,
+                AppSettings.filterContrastPct(this) / 100f,
+                AppSettings.filterSaturationPct(this) / 100f);
+    }
+
+    /**
+     * The adjust filter is selected through media options, so a
+     * mid-playback change reloads the current VLC media at the same
+     * position (3.2) — the same mechanism as the subtitle style
+     * reload above.
+     */
+    private void reloadVlcForFilters() {
+        if (!vlcMode || vlc == null) return;
+        applyVlcFilters();
+        vlc.play(qUris.get(qIndex), vlcExtSubPath, vlcOptions,
+                engPosition());
+        vlc.setSpuDelay(AppSettings.subDelayMs(this) * 1000L);
+        vlc.setAudioDelay(AppSettings.audioDelayMs(this) * 1000L);
+    }
+
+    /**
+     * Applies a committed filter change (3.2): while VLC playback is
+     * running the media reloads at the current position so the new
+     * picture is visible at once; paused or idle, the values are
+     * pushed into the engine and take effect on the next VLC media.
+     */
+    private void applyFiltersLive() {
+        if (!vlcMode || vlc == null) return;
+        if (vlc.isPlaying()) {
+            reloadVlcForFilters();
+        } else {
+            applyVlcFilters();
+        }
     }
 
     /** Stops VLC playback and returns the stage to the framework view. */
@@ -3230,6 +3270,126 @@ public class PlayerActivity extends Activity {
         return String.format(Locale.US, "%+.1fs", ms / 1000.0f);
     }
 
+    /** Sheet-row summary for the video filters: "Default" or "B · C · S". */
+    private String filtersSummary() {
+        if (AppSettings.filtersAtDefault(this)) return "Default";
+        return AppSettings.filterBrightnessPct(this) + "% · "
+                + AppSettings.filterContrastPct(this) + "% · "
+                + AppSettings.filterSaturationPct(this) + "%";
+    }
+
+    /**
+     * Video filters dialog (3.2, VLC mode only): brightness /
+     * contrast / saturation sliders for the LibVLC adjust filter,
+     * shown as percents of the neutral value (100%). Values persist
+     * per-app as they are dragged; a released slider applies at once
+     * — by reloading the running media at the current position, the
+     * same mechanism as the subtitle style change. Reset returns
+     * all three to 100%, which takes the filter out of the chain.
+     */
+    private void showVideoFiltersDialog() {
+        final String[] names = {"Brightness", "Contrast", "Saturation"};
+        final int[] maxPct = {AppSettings.FILTER_BRIGHTNESS_MAX_PCT,
+                AppSettings.FILTER_CONTRAST_MAX_PCT,
+                AppSettings.FILTER_SATURATION_MAX_PCT};
+        final int[] values = {AppSettings.filterBrightnessPct(this),
+                AppSettings.filterContrastPct(this),
+                AppSettings.filterSaturationPct(this)};
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (18 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad / 2, pad, 0);
+
+        final List<SeekBar> sliders = new ArrayList<>();
+        final List<TextView> valueLabels = new ArrayList<>();
+        for (int i = 0; i < names.length; i++) {
+            final int which = i;
+            TextView label = new TextView(this);
+            label.setText(names[i]);
+            label.setTextSize(12);
+            root.addView(label);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            SeekBar slider = new SeekBar(this);
+            slider.setMax(maxPct[i]);
+            slider.setProgress(values[i]);
+            row.addView(slider, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView value = new TextView(this);
+            value.setText(values[i] + "%");
+            value.setMinWidth((int) (56 * getResources()
+                    .getDisplayMetrics().density));
+            value.setGravity(Gravity.END);
+            row.addView(value);
+            root.addView(row);
+            sliders.add(slider);
+            valueLabels.add(value);
+            slider.setOnSeekBarChangeListener(
+                    new SeekBar.OnSeekBarChangeListener() {
+                        @Override
+                        public void onProgressChanged(SeekBar sb, int p,
+                                                      boolean fromUser) {
+                            if (!fromUser) return;
+                            setFilterPct(which, p);
+                            valueLabels.get(which).setText(p + "%");
+                        }
+
+                        @Override
+                        public void onStartTrackingTouch(SeekBar sb) {
+                        }
+
+                        @Override
+                        public void onStopTrackingTouch(SeekBar sb) {
+                            applyFiltersLive();
+                        }
+                    });
+        }
+
+        final Button resetBtn = new Button(this);
+        resetBtn.setText("Reset to default (100%)");
+        root.addView(resetBtn);
+        resetBtn.setOnClickListener(v -> {
+            AppSettings.resetFilters(PlayerActivity.this);
+            for (int i = 0; i < sliders.size(); i++) {
+                sliders.get(i).setProgress(AppSettings.FILTER_DEFAULT_PCT);
+                valueLabels.get(i).setText(
+                        AppSettings.FILTER_DEFAULT_PCT + "%");
+            }
+            applyFiltersLive();
+        });
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Video filters (VLC engine)")
+                .setView(root)
+                .setNegativeButton("Close", null)
+                .create();
+        // Refresh the sheet row's summary once the dialog closes.
+        dialog.setOnDismissListener(d -> {
+            if (sheetDialog != null && sheetDialog.isShowing()) {
+                buildSheetRows();
+            }
+        });
+        dialog.show();
+        scheduleHide();
+    }
+
+    /** Persists one filter slider value (index 0/1/2 = B/C/S). */
+    private void setFilterPct(int which, int pct) {
+        switch (which) {
+            case 0:
+                AppSettings.setFilterBrightnessPct(this, pct);
+                break;
+            case 1:
+                AppSettings.setFilterContrastPct(this, pct);
+                break;
+            default:
+                AppSettings.setFilterSaturationPct(this, pct);
+                break;
+        }
+    }
+
     // -- Subtitle font (2.6) --
 
     private void showFontDialog() {
@@ -4283,6 +4443,12 @@ public class PlayerActivity extends Activity {
             addActionRow(R.drawable.ic_audio_track, "Audio delay",
                     formatDelay(AppSettings.audioDelayMs(this)),
                     this::showAudioDelayDialog);
+            // Video filters (3.2): the LibVLC adjust filter, driven
+            // through media options. VLC mode only, like the audio
+            // delay — the framework engine has no equivalent.
+            addActionRow(R.drawable.ic_brightness, "Video filters",
+                    filtersSummary(),
+                    this::showVideoFiltersDialog);
         }
     }
 

@@ -729,6 +729,82 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
+    // Video filters (3.2, VLC mode only): the LibVLC "adjust" video
+    // filter's brightness / contrast / saturation, stored as integer
+    // percents of the filter's neutral value (100% = untouched,
+    // native 1.0). LibVLC's Java API exposes no video-adjust calls,
+    // but the adjust module is compiled into the bundled engine and
+    // is driven through media options instead (see VlcEngine). The
+    // framework engine has no equivalent, so nothing outside VLC
+    // mode reads these.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_FILTER_BRIGHTNESS = "filter_brightness_pct"; // int %
+    private static final String KEY_FILTER_CONTRAST = "filter_contrast_pct";     // int %
+    private static final String KEY_FILTER_SATURATION = "filter_saturation_pct"; // int %
+
+    public static final int FILTER_DEFAULT_PCT = 100;
+    public static final int FILTER_BRIGHTNESS_MAX_PCT = 200;  // native 0.0–2.0
+    public static final int FILTER_CONTRAST_MAX_PCT = 200;    // native 0.0–2.0
+    public static final int FILTER_SATURATION_MAX_PCT = 300;  // native 0.0–3.0
+
+    private static int filterPct(Context c, String key, int maxPct) {
+        int v = prefs(c).getInt(key, FILTER_DEFAULT_PCT);
+        return Math.max(0, Math.min(maxPct, v));
+    }
+
+    private static void setFilterPct(Context c, String key, int pct,
+                                     int maxPct) {
+        int v = Math.max(0, Math.min(maxPct, pct));
+        prefs(c).edit().putInt(key, v).apply();
+    }
+
+    public static int filterBrightnessPct(Context c) {
+        return filterPct(c, KEY_FILTER_BRIGHTNESS,
+                FILTER_BRIGHTNESS_MAX_PCT);
+    }
+
+    public static void setFilterBrightnessPct(Context c, int pct) {
+        setFilterPct(c, KEY_FILTER_BRIGHTNESS, pct,
+                FILTER_BRIGHTNESS_MAX_PCT);
+    }
+
+    public static int filterContrastPct(Context c) {
+        return filterPct(c, KEY_FILTER_CONTRAST, FILTER_CONTRAST_MAX_PCT);
+    }
+
+    public static void setFilterContrastPct(Context c, int pct) {
+        setFilterPct(c, KEY_FILTER_CONTRAST, pct,
+                FILTER_CONTRAST_MAX_PCT);
+    }
+
+    public static int filterSaturationPct(Context c) {
+        return filterPct(c, KEY_FILTER_SATURATION,
+                FILTER_SATURATION_MAX_PCT);
+    }
+
+    public static void setFilterSaturationPct(Context c, int pct) {
+        setFilterPct(c, KEY_FILTER_SATURATION, pct,
+                FILTER_SATURATION_MAX_PCT);
+    }
+
+    /** True when all three filters sit at their neutral 100%. */
+    public static boolean filtersAtDefault(Context c) {
+        return filterBrightnessPct(c) == FILTER_DEFAULT_PCT
+                && filterContrastPct(c) == FILTER_DEFAULT_PCT
+                && filterSaturationPct(c) == FILTER_DEFAULT_PCT;
+    }
+
+    /** Resets all three filters to their neutral 100%. */
+    public static void resetFilters(Context c) {
+        prefs(c).edit()
+                .putInt(KEY_FILTER_BRIGHTNESS, FILTER_DEFAULT_PCT)
+                .putInt(KEY_FILTER_CONTRAST, FILTER_DEFAULT_PCT)
+                .putInt(KEY_FILTER_SATURATION, FILTER_DEFAULT_PCT)
+                .apply();
+    }
+
+    // ------------------------------------------------------------------
     // SMB locations (3.1): saved Windows/Samba shares, browsed and
     // played through the VLC engine (the framework has no SMB stack).
     // Stored as a JSON array in prefs; the password stays in the

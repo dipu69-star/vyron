@@ -61,6 +61,14 @@ final class VlcEngine {
     // options on every play(): relative font size + 0xRRGGBB colour.
     private int subRelFontSize = 32;
     private int subColorRgb = 0xFFFFFF;
+    // Video filter values for the "adjust" filter, applied as media
+    // options on every play() (3.2). Native filter units; 1.0 is
+    // neutral for all three. LibVLC's Java API has no video-adjust
+    // calls, but the adjust module is compiled into the bundled
+    // libvlc and honours these media options.
+    private float filterBrightness = 1f;
+    private float filterContrast = 1f;
+    private float filterSaturation = 1f;
 
     /**
      * Creates a LibVLC instance honouring the Hardware decoding
@@ -191,6 +199,24 @@ final class VlcEngine {
         media.addOption(":freetype-rel-fontsize=" + subRelFontSize);
         media.addOption(":freetype-color="
                 + String.format(java.util.Locale.US, "0x%06X", subColorRgb));
+        // Video filters (3.2): the adjust filter joins the chain
+        // only when at least one value leaves its neutral 1.0 — an
+        // all-default picture keeps the plain chain, exactly as if
+        // the feature did not exist. Float.toString always uses a
+        // dot decimal separator, as libvlc's option parser expects.
+        if (filterBrightness != 1f || filterContrast != 1f
+                || filterSaturation != 1f) {
+            media.addOption(":video-filter=adjust");
+            if (filterBrightness != 1f) {
+                media.addOption(":brightness=" + filterBrightness);
+            }
+            if (filterContrast != 1f) {
+                media.addOption(":contrast=" + filterContrast);
+            }
+            if (filterSaturation != 1f) {
+                media.addOption(":saturation=" + filterSaturation);
+            }
+        }
         if (extraOptions != null) {
             for (String opt : extraOptions) {
                 if (opt != null && !opt.isEmpty()) media.addOption(opt);
@@ -205,6 +231,17 @@ final class VlcEngine {
     void setSubtitleStyle(int relFontSize, int colorRgb) {
         subRelFontSize = relFontSize;
         subColorRgb = colorRgb & 0xFFFFFF;
+    }
+
+    /**
+     * Video filter values (native adjust-filter units, 1.0 =
+     * neutral) used on the next play.
+     */
+    void setVideoFilters(float brightness, float contrast,
+                         float saturation) {
+        filterBrightness = brightness;
+        filterContrast = contrast;
+        filterSaturation = saturation;
     }
 
     /** Subtitle delay in microseconds (positive = subs come later). */
