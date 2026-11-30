@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Dark palette (default) -->
     <color name="bg_dark">#0D1B1E</color>
     <color name="bg_bar">#10262A</color>
     <color name="bg_item">#132A2E</color>
@@ -9,4 +10,12 @@
     <color name="progress_track">#2A4448</color>
     <color name="divider">#1F3A3F</color>
     <color name="overlay_bg">#B3000000</color>
+
+    <!-- Light palette (Settings → Theme → Light) -->
+    <color name="bg_light">#F2F6F6</color>
+    <color name="bg_item_light">#FFFFFF</color>
+    <color name="text_primary_light">#14282C</color>
+    <color name="text_secondary_light">#5C7478</color>
+    <color name="progress_track_light">#C9D9DB</color>
+    <color name="divider_light">#D8E4E5</color>
 </resources>

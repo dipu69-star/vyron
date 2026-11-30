@@ -5,6 +5,27 @@
         <item name="android:statusBarColor">@color/bg_dark</item>
         <item name="android:navigationBarColor">@color/bg_dark</item>
         <item name="android:colorAccent">@color/accent_teal</item>
+        <item name="vyronBg">@color/bg_dark</item>
+        <item name="vyronSurface">@color/bg_item</item>
+        <item name="vyronTextPrimary">@color/text_primary</item>
+        <item name="vyronTextSecondary">@color/text_secondary</item>
+        <item name="vyronDivider">@color/divider</item>
+        <item name="vyronProgressTrack">@color/progress_track</item>
+    </style>
+
+    <style name="AppThemeLight" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/bg_light</item>
+        <item name="android:statusBarColor">@color/bg_light</item>
+        <item name="android:navigationBarColor">@color/bg_light</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:colorAccent">@color/accent_teal</item>
+        <item name="vyronBg">@color/bg_light</item>
+        <item name="vyronSurface">@color/bg_item_light</item>
+        <item name="vyronTextPrimary">@color/text_primary_light</item>
+        <item name="vyronTextSecondary">@color/text_secondary_light</item>
+        <item name="vyronDivider">@color/divider_light</item>
+        <item name="vyronProgressTrack">@color/progress_track_light</item>
     </style>
 
     <style name="PlayerTheme" parent="android:Theme.Material.NoActionBar">
