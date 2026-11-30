@@ -18,6 +18,22 @@
             android:layout_gravity="center" />
     </FrameLayout>
 
+    <!-- Subtitle line (2.3): external subtitle files and embedded timed
+         text both render here; size/colour/background come from the
+         subtitle settings. Sits above the bottom controls. -->
+    <TextView
+        android:id="@+id/subtitle_text"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
+        android:layout_marginBottom="96dp"
+        android:gravity="center"
+        android:textColor="#FFFFFF"
+        android:textSize="17sp"
+        android:visibility="gone" />
+
     <!-- MX-style gesture indicator: percent, vertical level bar, icon -->
     <LinearLayout
         android:id="@+id/gesture_pill"
