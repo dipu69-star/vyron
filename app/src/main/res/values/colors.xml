@@ -5,6 +5,12 @@
     <color name="bg_bar">#10262A</color>
     <color name="bg_item">#132A2E</color>
     <color name="accent_teal">#1DB9A3</color>
+
+    <!-- User-selectable accent colors (Settings → Accent color, 2.1).
+         Cyan is the original VYRON teal, kept as the default. -->
+    <color name="accent_cyan">#1DB9A3</color>
+    <color name="accent_purple">#9D6BF5</color>
+    <color name="accent_blue">#4D8DFF</color>
     <color name="text_primary">#F2F7F7</color>
     <color name="text_secondary">#9FB8BA</color>
     <color name="progress_track">#2A4448</color>

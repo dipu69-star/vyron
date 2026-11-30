@@ -11,6 +11,7 @@
         <item name="vyronTextSecondary">@color/text_secondary</item>
         <item name="vyronDivider">@color/divider</item>
         <item name="vyronProgressTrack">@color/progress_track</item>
+        <item name="vyronAccent">@color/accent_cyan</item>
     </style>
 
     <style name="AppThemeLight" parent="android:Theme.Material.Light.NoActionBar">
@@ -26,6 +27,7 @@
         <item name="vyronTextSecondary">@color/text_secondary_light</item>
         <item name="vyronDivider">@color/divider_light</item>
         <item name="vyronProgressTrack">@color/progress_track_light</item>
+        <item name="vyronAccent">@color/accent_cyan</item>
     </style>
 
     <style name="PlayerTheme" parent="android:Theme.Material.NoActionBar">
@@ -34,5 +36,26 @@
         <item name="android:navigationBarColor">@android:color/black</item>
         <item name="android:colorAccent">@color/accent_teal</item>
         <item name="android:windowFullscreen">true</item>
+        <item name="vyronAccent">@color/accent_cyan</item>
+    </style>
+
+    <!-- Accent overlays (2.1): applied on top of the activity theme at
+         runtime from AppSettings, before any view is inflated. They retint
+         the seek-bar progress, the selected bottom-nav tab, primary
+         buttons (via android:colorAccent) and every ?attr/vyronAccent
+         reference. -->
+    <style name="AccentPurple">
+        <item name="vyronAccent">@color/accent_purple</item>
+        <item name="android:colorAccent">@color/accent_purple</item>
+    </style>
+
+    <style name="AccentBlue">
+        <item name="vyronAccent">@color/accent_blue</item>
+        <item name="android:colorAccent">@color/accent_blue</item>
+    </style>
+
+    <style name="AccentCyan">
+        <item name="vyronAccent">@color/accent_cyan</item>
+        <item name="android:colorAccent">@color/accent_cyan</item>
     </style>
 </resources>
