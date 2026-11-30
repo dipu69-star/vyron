@@ -27,6 +27,11 @@ import java.util.Map;
  *              password, secure, created) — saved FTP / WebDAV servers
  *              (2.4). Passwords live only in this table: they are never
  *              written to backups/exports.
+ *              Since DB v4 the table also carries token and
+ *              remote_user_id: the Jellyfin access token and user id
+ *              cached at sign-in (2.5), so browsing does not have to
+ *              re-authenticate on every open. The token is a credential
+ *              too — it is never written to backups/exports either.
  *
  * The key for a local video is its file path (MediaStore DATA); for a
  * streamed URL it is the URL itself. Everything stays on the device.
@@ -38,11 +43,12 @@ public class VyronDb extends SQLiteOpenHelper {
     public static final String LEGACY_PREFS = "positions";
 
     private static final String DB_NAME = "vyron.db";
-    private static final int DB_VERSION = 3;
+    private static final int DB_VERSION = 4;
 
     /** Server type values stored in servers.type. */
     public static final String SERVER_FTP = "ftp";
     public static final String SERVER_WEBDAV = "webdav";
+    public static final String SERVER_JELLYFIN = "jellyfin";
 
     public static class State {
         public long position = 0;
@@ -69,7 +75,7 @@ public class VyronDb extends SQLiteOpenHelper {
         public float speed = -1f;
     }
 
-    /** One saved network server (2.4): FTP or WebDAV. */
+    /** One saved network server (2.4): FTP or WebDAV; Jellyfin since 2.5. */
     public static class Server {
         public long id = -1;
         public String name = "";
@@ -79,12 +85,18 @@ public class VyronDb extends SQLiteOpenHelper {
         public String basePath = "/";
         public String username = "";
         public String password = "";
-        /** WebDAV only: 1 = HTTPS, 0 = HTTP. Ignored for FTP. */
+        /** WebDAV / Jellyfin only: 1 = HTTPS, 0 = HTTP. Ignored for FTP. */
         public int secure = 0;
+        /** Jellyfin only (DB v4): the cached access token from the
+         *  last successful sign-in; "" when never signed in. */
+        public String token = "";
+        /** Jellyfin only (DB v4): the signed-in user's id. */
+        public String remoteUserId = "";
 
-        /** "https" for a secure WebDAV server, "http" otherwise. */
+        /** "https" for a secure WebDAV/Jellyfin server, else "http". */
         public String scheme() {
-            return SERVER_WEBDAV.equals(type) && secure != 0
+            return (SERVER_WEBDAV.equals(type)
+                    || SERVER_JELLYFIN.equals(type)) && secure != 0
                     ? "https" : "http";
         }
 
@@ -92,6 +104,7 @@ public class VyronDb extends SQLiteOpenHelper {
         public int effectivePort() {
             if (port > 0) return port;
             if (SERVER_WEBDAV.equals(type)) return secure != 0 ? 443 : 80;
+            if (SERVER_JELLYFIN.equals(type)) return secure != 0 ? 8920 : 8096;
             return 21;
         }
     }
@@ -150,9 +163,13 @@ public class VyronDb extends SQLiteOpenHelper {
                 + "url TEXT PRIMARY KEY,"
                 + "last_played INTEGER NOT NULL DEFAULT 0)");
         createServersTable(db);
+        addServerTokenColumns(db);
     }
 
     private static void createServersTable(SQLiteDatabase db) {
+        // The v3 shape: the v4 columns are added by addServerTokenColumns
+        // so the upgrade path (which creates this table when coming
+        // from DB v1/v2, then applies the v4 step) cannot collide.
         db.execSQL("CREATE TABLE servers("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "name TEXT NOT NULL,"
@@ -164,6 +181,14 @@ public class VyronDb extends SQLiteOpenHelper {
                 + "password TEXT NOT NULL DEFAULT '',"
                 + "secure INTEGER NOT NULL DEFAULT 0,"
                 + "created INTEGER NOT NULL DEFAULT 0)");
+    }
+
+    /** DB v4 (2.5): the Jellyfin sign-in cache columns. */
+    private static void addServerTokenColumns(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE servers"
+                + " ADD COLUMN token TEXT NOT NULL DEFAULT ''");
+        db.execSQL("ALTER TABLE servers"
+                + " ADD COLUMN remote_user_id TEXT NOT NULL DEFAULT ''");
     }
 
     @Override
@@ -185,6 +210,10 @@ public class VyronDb extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE play_state"
                     + " ADD COLUMN speed REAL NOT NULL DEFAULT -1");
             createServersTable(db);
+        }
+        if (oldVersion < 4) {
+            // 2.5: Jellyfin sign-in cache on the servers table.
+            addServerTokenColumns(db);
         }
     }
 
@@ -559,7 +588,8 @@ public class VyronDb extends SQLiteOpenHelper {
     // ------------------------------------------------------------------
 
     private static final String SERVER_COLS =
-            "id,name,type,host,port,base_path,username,password,secure";
+            "id,name,type,host,port,base_path,username,password,secure,"
+                    + "token,remote_user_id";
 
     private Server readServer(Cursor c) {
         Server s = new Server();
@@ -572,6 +602,8 @@ public class VyronDb extends SQLiteOpenHelper {
         s.username = c.getString(6);
         s.password = c.getString(7);
         s.secure = c.getInt(8);
+        s.token = c.getString(9);
+        s.remoteUserId = c.getString(10);
         return s;
     }
 
@@ -608,6 +640,9 @@ public class VyronDb extends SQLiteOpenHelper {
         v.put("username", s.username == null ? "" : s.username);
         v.put("password", s.password == null ? "" : s.password);
         v.put("secure", s.secure);
+        v.put("token", s.token == null ? "" : s.token);
+        v.put("remote_user_id", s.remoteUserId == null
+                ? "" : s.remoteUserId);
         if (s.id >= 0) {
             db.update("servers", v, "id=?",
                     new String[]{String.valueOf(s.id)});
@@ -619,6 +654,15 @@ public class VyronDb extends SQLiteOpenHelper {
 
     public void deleteServer(long id) {
         getWritableDatabase().delete("servers", "id=?",
+                new String[]{String.valueOf(id)});
+    }
+
+    /** Caches a Jellyfin sign-in (2.5) without touching other fields. */
+    public void saveServerToken(long id, String token, String userId) {
+        ContentValues v = new ContentValues();
+        v.put("token", token == null ? "" : token);
+        v.put("remote_user_id", userId == null ? "" : userId);
+        getWritableDatabase().update("servers", v, "id=?",
                 new String[]{String.valueOf(id)});
     }
 }
