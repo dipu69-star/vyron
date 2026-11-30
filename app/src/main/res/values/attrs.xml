@@ -11,4 +11,11 @@
     <!-- User-selectable accent (Purple / Blue / Cyan). Set by the base
          themes and overridden at runtime by the Accent* overlay styles. -->
     <attr name="vyronAccent" format="color" />
+    <!-- Glass surfaces (2.6): gradient endpoints, hairline stroke,
+         the floating nav fill and the dialog fill. -->
+    <attr name="vyronGlassTop" format="color" />
+    <attr name="vyronGlassBottom" format="color" />
+    <attr name="vyronGlassStroke" format="color" />
+    <attr name="vyronNavFill" format="color" />
+    <attr name="vyronDialogBg" format="color" />
 </resources>

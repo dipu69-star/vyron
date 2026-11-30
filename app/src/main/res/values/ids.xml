@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keyed view tag: a list row's original (glass) background,
+         saved before the multi-select tint replaces it (2.6). -->
+    <item name="row_orig_bg" type="id" />
+</resources>

@@ -24,4 +24,19 @@
     <color name="text_secondary_light">#5C7478</color>
     <color name="progress_track_light">#C9D9DB</color>
     <color name="divider_light">#D8E4E5</color>
+
+    <!-- Glass palette (2.6): fake glassmorphism — translucent fills,
+         a light stroke and a top-to-bottom sheen only. No real-time
+         blur anywhere, so low-end phones stay smooth. -->
+    <color name="glass_top_dark">#30FFFFFF</color>
+    <color name="glass_bottom_dark">#17FFFFFF</color>
+    <color name="glass_stroke_dark">#38FFFFFF</color>
+    <color name="nav_fill_dark">#E614272C</color>
+    <color name="dialog_bg_dark">#F21C2B30</color>
+
+    <color name="glass_top_light">#E8FFFFFF</color>
+    <color name="glass_bottom_light">#CFFFFFFF</color>
+    <color name="glass_stroke_light">#26000000</color>
+    <color name="nav_fill_light">#F5FFFFFF</color>
+    <color name="dialog_bg_light">#FAFFFFFF</color>
 </resources>
