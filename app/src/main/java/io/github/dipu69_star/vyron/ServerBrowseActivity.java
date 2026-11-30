@@ -113,11 +113,9 @@ public class ServerBrowseActivity extends Activity {
             });
         }
 
-        TypedValue tv = new TypedValue();
-        if (getTheme().resolveAttribute(R.attr.vyronDivider, tv, true)) {
-            listView.setDivider(new ColorDrawable(tv.data));
-        }
-        listView.setDividerHeight(1);
+        // Rows are glass cards with their own margins (2.6): no divider.
+        listView.setDivider(null);
+        listView.setDividerHeight(0);
 
         adapter = new EntryAdapter();
         listView.setAdapter(adapter);
