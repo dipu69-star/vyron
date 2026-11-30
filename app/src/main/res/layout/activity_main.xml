@@ -482,9 +482,49 @@
             android:paddingEnd="16dp"
             android:visibility="gone">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Servers (FTP / WebDAV)"
+                    android:textColor="?attr/vyronTextPrimary"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_add_server"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="+ Add server" />
+            </LinearLayout>
+
+            <ListView
+                android:id="@+id/server_list"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:dividerHeight="1dp" />
+
+            <TextView
+                android:id="@+id/server_empty"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="No servers saved yet. Add one to browse an FTP or WebDAV server."
+                android:textColor="?attr/vyronTextSecondary"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
                 android:text="Play from URL"
                 android:textColor="?attr/vyronTextPrimary"
                 android:textSize="17sp"
@@ -784,6 +824,70 @@
                     android:background="?attr/vyronDivider" />
 
                 <LinearLayout
+                    android:id="@+id/row_export"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Export settings &amp; playlists"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Save settings, playlists and servers to a JSON file. Server passwords are NOT included."
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?attr/vyronDivider" />
+
+                <LinearLayout
+                    android:id="@+id/row_import"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?android:attr/selectableItemBackground"
+                    android:orientation="vertical"
+                    android:paddingStart="16dp"
+                    android:paddingTop="14dp"
+                    android:paddingEnd="16dp"
+                    android:paddingBottom="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Import from backup"
+                        android:textColor="?attr/vyronTextPrimary"
+                        android:textSize="16sp" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="3dp"
+                        android:text="Restore settings, playlists and servers from a backup file"
+                        android:textColor="?attr/vyronTextSecondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="?attr/vyronDivider" />
+
+                <LinearLayout
                     android:id="@+id/row_about"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -806,7 +910,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="3dp"
-                        android:text="VYRON 2.2"
+                        android:text="VYRON 2.4"
                         android:textColor="?attr/vyronTextSecondary"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -887,6 +991,57 @@
                 android:textColor="#FFFFFF" />
         </LinearLayout>
     </FrameLayout>
+
+    <!-- Mini player (2.4): visible while the background service is
+         active. Tap the bar to reclaim playback into the full player. -->
+    <LinearLayout
+        android:id="@+id/mini_player"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/vyronSurface"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/mini_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="4dp"
+            android:textColor="?attr/vyronTextPrimary"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/mini_prev"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Prev" />
+
+        <Button
+            android:id="@+id/mini_toggle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Pause" />
+
+        <Button
+            android:id="@+id/mini_next"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Next" />
+
+        <Button
+            android:id="@+id/mini_close"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="✕" />
+    </LinearLayout>
 
     <!-- Bottom navigation -->
     <LinearLayout
