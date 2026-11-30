@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 1.0 (versionCode 1)
+- **Version:** 1.1 (versionCode 2)
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -18,10 +18,26 @@ nothing leaves the device.
 - **Resume playback** — partially watched videos show a slim progress bar in
   the list and continue where you left off (positions are stored on-device in
   SharedPreferences and cleared when a video finishes).
-- **Custom player controls** — auto-hiding overlay with play/pause, seek bar
-  with current/total time, −10s / +10s skip, playback speed
-  (0.5× / 1× / 1.25× / 1.5× / 2×), orientation toggle, video title and back
-  button; immersive full-screen, screen stays on while playing.
+- **Custom player controls** — auto-hiding overlay with play/pause (bottom row
+  and a big centre button), seek bar with current/total time, −10s / +10s skip,
+  playback speed (0.5× / 1× / 1.25× / 1.5× / 2×), orientation toggle, video
+  title and back button; immersive full-screen, screen stays on while playing.
+- **MX Player-style touch gestures** — vertical swipe on the left half of the
+  video adjusts window brightness, vertical swipe on the right half adjusts
+  volume, both with a pill indicator (icon, vertical level bar, percentage);
+  horizontal swipe seeks, showing the target time and +/− delta. A plain tap
+  still toggles the controls.
+- **Screen lock** — lock button hides every control; only a small lock icon
+  appears on tap until you unlock, so stray touches can't disturb playback.
+- **Aspect ratio modes** — Fit / Stretch / Crop cycle, using the real video
+  dimensions (Crop scales the surface past the screen edges, Stretch uses a
+  VideoView subclass that can ignore the source aspect ratio).
+- **Audio & subtitle track pickers** — lists the file's embedded audio and
+  timed-text tracks via `MediaPlayer.getTrackInfo()` and switches with
+  `selectTrack()`; subtitles can be turned off. (External subtitle files are
+  not loaded.)
+- **Picture-in-picture** — PiP button (Android 8+) keeps the video playing in
+  a floating window; playback is not paused when entering PiP.
 - **Runtime permission** — asks for video access on first launch
   (`READ_MEDIA_VIDEO` on Android 13+, `READ_EXTERNAL_STORAGE` up to
   Android 12L) with a friendly grant screen if denied.
@@ -64,7 +80,8 @@ Notes:
 app/src/main/java/io/github/dipu69_star/vyron/
     MainActivity.java    Library screen: permission flow, MediaStore query, search
     VideoAdapter.java    List adapter: thumbnails, metadata, watched-progress bars
-    PlayerActivity.java  Full-screen player with custom control overlay
+    PlayerActivity.java  Full-screen player: gestures, lock, aspect, tracks, PiP
+    AspectVideoView.java VideoView subclass enabling the Stretch aspect mode
     VideoItem.java       Video model + duration/size formatting
 app/src/main/res/        Layouts, dark theme, launcher icons (5 densities)
 ```

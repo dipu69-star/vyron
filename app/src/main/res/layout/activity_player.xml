@@ -4,11 +4,93 @@
     android:layout_height="match_parent"
     android:background="@android:color/black">
 
-    <VideoView
-        android:id="@+id/video_view"
+    <!-- Video surface; sized by the aspect-ratio mode -->
+    <FrameLayout
+        android:id="@+id/video_container"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="center" />
+        android:layout_height="match_parent">
+
+        <io.github.dipu69_star.vyron.AspectVideoView
+            android:id="@+id/video_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_gravity="center" />
+    </FrameLayout>
+
+    <!-- MX-style gesture indicator: percent, vertical level bar, icon -->
+    <LinearLayout
+        android:id="@+id/gesture_pill"
+        android:layout_width="52dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="22dp"
+        android:layout_marginEnd="22dp"
+        android:background="@drawable/gesture_pill_bg"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/gesture_percent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="50"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <FrameLayout
+            android:id="@+id/gesture_bar"
+            android:layout_width="6dp"
+            android:layout_height="110dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/gesture_track">
+
+            <View
+                android:id="@+id/gesture_level"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_gravity="bottom"
+                android:background="@drawable/gesture_level" />
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/gesture_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_marginTop="8dp"
+            android:contentDescription="Gesture level"
+            android:src="@drawable/ic_volume" />
+    </LinearLayout>
+
+    <!-- Seek gesture indicator -->
+    <TextView
+        android:id="@+id/seek_indicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/seek_indicator_bg"
+        android:paddingStart="18dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="10dp"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Shown (briefly) while controls are locked -->
+    <ImageButton
+        android:id="@+id/btn_unlock"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="center"
+        android:background="@drawable/circle_bg"
+        android:contentDescription="Unlock controls"
+        android:src="@drawable/ic_lock"
+        android:visibility="gone" />
 
     <!-- Control overlay -->
     <LinearLayout
@@ -47,12 +129,47 @@
                 android:maxLines="1"
                 android:textColor="#FFFFFF"
                 android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/btn_audio"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Audio track"
+                android:src="@drawable/ic_audio_track" />
+
+            <ImageButton
+                android:id="@+id/btn_subs"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Subtitles"
+                android:src="@drawable/ic_subtitle" />
+
+            <ImageButton
+                android:id="@+id/btn_more"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="More options"
+                android:src="@drawable/ic_more" />
         </LinearLayout>
 
-        <View
+        <!-- Middle area with the big centre play/pause button -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1">
+
+            <ImageButton
+                android:id="@+id/btn_play_center"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:layout_gravity="center"
+                android:background="@drawable/circle_bg"
+                android:contentDescription="Play or pause"
+                android:src="@android:drawable/ic_media_pause" />
+        </FrameLayout>
 
         <!-- Bottom controls -->
         <LinearLayout
@@ -65,6 +182,95 @@
             android:paddingEnd="10dp"
             android:paddingBottom="10dp">
 
+            <!-- Button row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_lock"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Lock controls"
+                    android:src="@drawable/ic_lock" />
+
+                <ImageButton
+                    android:id="@+id/btn_aspect"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Aspect ratio"
+                    android:src="@drawable/ic_aspect" />
+
+                <TextView
+                    android:id="@+id/btn_speed"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:padding="10dp"
+                    android:text="1.0×"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/btn_pip"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Picture in picture"
+                    android:src="@drawable/ic_pip" />
+
+                <ImageButton
+                    android:id="@+id/btn_rotate"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Rotate / fullscreen"
+                    android:src="@android:drawable/ic_menu_rotate" />
+            </LinearLayout>
+
+            <!-- Transport row -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btn_rew"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Back 10 seconds"
+                    android:src="@android:drawable/ic_media_rew" />
+
+                <ImageButton
+                    android:id="@+id/btn_play_pause"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Play or pause"
+                    android:src="@android:drawable/ic_media_pause" />
+
+                <ImageButton
+                    android:id="@+id/btn_ff"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Forward 10 seconds"
+                    android:src="@android:drawable/ic_media_ff" />
+            </LinearLayout>
+
+            <!-- Seek bar row -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -96,57 +302,6 @@
                     android:text="0:00"
                     android:textColor="#FFFFFF"
                     android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/btn_rew"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Back 10 seconds"
-                    android:src="@android:drawable/ic_media_rew" />
-
-                <ImageButton
-                    android:id="@+id/btn_play_pause"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Play or pause"
-                    android:src="@android:drawable/ic_media_pause" />
-
-                <ImageButton
-                    android:id="@+id/btn_ff"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Forward 10 seconds"
-                    android:src="@android:drawable/ic_media_ff" />
-
-                <TextView
-                    android:id="@+id/btn_speed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:padding="12dp"
-                    android:text="1.0×"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-
-                <ImageButton
-                    android:id="@+id/btn_rotate"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Rotate / fullscreen"
-                    android:src="@android:drawable/ic_menu_rotate" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
