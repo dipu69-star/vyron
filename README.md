@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.4 (versionCode 8) — Phase 4 of the premium-player roadmap
+- **Version:** 2.5 (versionCode 9) — Phase 5 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -184,6 +184,56 @@ and per-video resume.
   reports exactly what was added and skipped; a bad file just
   shows an error toast.
 
+## What's in 2.5 (Phase 5)
+
+- **Jellyfin servers** — the Network tab's server form gains a
+  Jellyfin type (address, port, optional URL prefix in Base path,
+  username, password, HTTPS toggle; database schema v4). VYRON signs
+  in with the standard `X-Emby-Authorization` header, caches the
+  access token + user id in the servers table (never exported to
+  backups, like passwords), and re-authenticates automatically when
+  the server answers 401. Browsing lists the library views; a view
+  opens as one flat list of its playable items (Movies, Episodes,
+  Videos, recursively), Series stay folders and drill into their
+  episodes, and a search box filters the list. Episode rows read
+  "Series S01:E05 — Title", movies carry their year. Playback uses
+  Jellyfin's direct stream URL (`/Videos/{id}/stream?static=true`)
+  — Jellyfin serves Range requests itself, so no local proxy is
+  involved, and the listed items form the player's queue.
+- **Share over Wi-Fi (local web share)** — a Settings row (and a
+  Network-tab button) opens a screen with one explicit toggle.
+  While on, a foreground service serves a small web page listing
+  the phone's videos (title, size, duration) and streams each one
+  with full Range support, on port 8642 (or a fallback port when
+  busy). The screen shows the address as text **and as a QR code**.
+  **Honest security note, also shown in the app:** while sharing is
+  on, anyone on the same Wi-Fi can open the page and play the
+  videos — there is no password. Sharing stops when you toggle it
+  off or the app is closed. The QR encoder is VYRON's own
+  from-scratch pure-Java implementation (byte mode, Reed–Solomon,
+  mask evaluation) — no library. It was verified on a desktop JVM
+  against the independent Python `qrcode` package: 224 comparisons
+  (every version 1–40 at level M, all eight masks at thirteen other
+  version/level combinations, realistic and UTF-8 payloads) matched
+  module for module, and auto-masked codes were decoded back by
+  OpenCV's independent QR detector (6/6). New permission, used only
+  by this feature: FOREGROUND_SERVICE_DATA_SYNC (Android 14+
+  requires a declared foreground-service type for a transfer
+  service like this).
+- **App lock** — Settings → App lock sets a 4–6 digit PIN (only a
+  salted, iterated SHA-256 hash is stored). With "lock on start"
+  on, a lock screen gates the app on cold start and after 30+
+  seconds in the background; a shorter trip away does not re-lock.
+  On API 28+ devices with enrolled biometrics, the framework
+  BiometricPrompt offers fingerprint/face unlock with PIN fallback
+  (API 24–27 are PIN-only). The lock gates only the UI: background
+  audio and an active web share keep running behind it. New
+  permission: USE_BIOMETRIC.
+- **Visible tabs** — Settings → Visible tabs toggles the Folders,
+  Playlists and Network tabs in the bottom navigation (Home and
+  Settings always stay). Applied immediately and persisted; hiding
+  every optional tab still leaves a working Home/Settings nav.
+
 ## Phase status (honest)
 
 Phases 1 and 2 above are complete and shipped in 2.0 / 2.1; 2.2 adds the
@@ -191,18 +241,19 @@ new logo and the update checker; 2.3 adds the subtitle engine,
 per-video track/aspect memory, pinch zoom and frame stepping; 2.4
 adds FTP/WebDAV browsing with proxied playback, background audio
 with a mini player, per-video speed memory and settings
-export/import. Planned for later phases of the premium spec, **not**
-in this build yet: SMB browsing, Jellyfin, local web share, app
-lock, bottom-tab customisation, and ASS subtitle styling (ASS is
+export/import; 2.5 adds Jellyfin, local web share, the app lock and
+tab visibility. Planned for later phases of the premium spec, **not**
+in this build yet: SMB browsing, and ASS subtitle styling (ASS is
 plain text for now — see above). Nothing in the app pretends these
 exist — there are no placeholder buttons.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.4 installs as
-an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 — same package, same signing key,
-your resume positions are migrated and the database upgrades itself in place.
+sources" for your browser/file manager when Android asks). 2.5 installs as
+an update over 1.x / 2.0 / 2.1 / 2.2 / 2.3 / 2.4 — same package, same signing
+key, your resume positions are migrated and the database upgrades itself
+in place (schema v4 adds the Jellyfin sign-in cache columns).
 
 ## How to build
 
@@ -235,10 +286,13 @@ Notes:
 ```
 app/src/main/java/io/github/dipu69_star/vyron/
     MainActivity.java    Five-tab library: Home sections, Folders,
-                         Playlists, Network (URL + servers), Settings
-                         (incl. backup export/import), mini player
-    VyronDb.java         SQLite layer (schema v3): play_state,
+                         Playlists, Network (URL + servers incl.
+                         Jellyfin, share entry point), Settings (incl.
+                         backup export/import, app lock, visible
+                         tabs), mini player
+    VyronDb.java         SQLite layer (schema v4): play_state,
                          playlists, URL history, saved servers
+                         (FTP / WebDAV / Jellyfin + token cache)
     AppSettings.java     SharedPreferences-backed app settings
     PlayerActivity.java  Full-screen player: queue, gestures, repeat/
                          shuffle, A-B loop, tracks, PiP, sleep timer,
@@ -259,6 +313,27 @@ app/src/main/java/io/github/dipu69_star/vyron/
     ServerSource.java    Saved server -> client / upstream / play key
     PlaybackService.java Background audio: foreground service, media
                          notification, mini-player session state
+    JellyfinClient.java  Jellyfin API client: sign-in (token cache +
+                         401 re-auth), views/items browsing, direct
+                         stream URLs (org.json, pure Java)
+    ShareServer.java     Web-share HTTP core: video listing page +
+                         Range streaming (pure Java, stream-level)
+    ShareService.java    Web-share foreground service: LAN socket,
+                         MediaStore catalog, notification with Stop
+    ShareActivity.java   Web-share screen: toggle, URL text + QR,
+                         same-Wi-Fi warning
+    QrCode.java          From-scratch QR encoder (byte mode, all
+                         versions/levels, Reed–Solomon, mask penalty
+                         evaluation) — verified against the Python
+                         `qrcode` package, module for module
+    AppLock.java         App-lock state: cold-start gate, 30 s
+                         background grace, process-level statics
+    VyronApp.java        Application class driving the app lock via
+                         activity lifecycle callbacks
+    LockActivity.java    Lock screen: PIN entry + framework
+                         BiometricPrompt unlock (API 28+)
+    PinLock.java         Salted iterated SHA-256 PIN hashing
+                         (pure Java)
     BackupJson.java      Settings/playlists/servers export + import
                          (server passwords are never exported)
     NetEntry.java / NetFiles.java / NetSockets.java
