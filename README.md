@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.1 (versionCode 5) — Phase 2 of the premium-player roadmap
+- **Version:** 2.2 (versionCode 6) — Phase 2 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -88,9 +88,23 @@ and per-video resume.
   selected bottom-nav tab, primary buttons and the progress/favorite
   accents across the library; persisted and applied app-wide.
 
+## What's in 2.2
+
+- **New app logo** — the launcher icon is now a glassy neon play-triangle
+  with sound-wave lines on a dark tile (all five densities regenerated
+  from the new artwork).
+- **In-app update checker** — on each app start VYRON silently asks
+  GitHub for the latest release of this repo; if a newer version exists,
+  a dialog shows the version and release notes with a Download button
+  that opens the new APK. Settings → About gains a "Check for updates"
+  row that runs the same check manually (and says so when you are
+  already up to date or the check fails). No new permissions — it uses
+  the INTERNET permission the Network tab already needed.
+
 ## Phase status (honest)
 
-Phases 1 and 2 above are complete and shipped in 2.0 / 2.1. Planned for
+Phases 1 and 2 above are complete and shipped in 2.0 / 2.1; 2.2 adds the
+new logo and the update checker. Planned for
 later phases of the premium spec, **not** in this build yet: external
 subtitle files and subtitle styling, SMB/WebDAV/FTP and Jellyfin
 browsing, background/mini player, local web share, app lock, bottom-tab
@@ -100,8 +114,8 @@ app pretends these exist — there are no placeholder buttons.
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.1 installs as
-an update over 1.x / 2.0 — same package, same signing key, your resume
+sources" for your browser/file manager when Android asks). 2.2 installs as
+an update over 1.x / 2.0 / 2.1 — same package, same signing key, your resume
 positions are migrated.
 
 ## How to build
