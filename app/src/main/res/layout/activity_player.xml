@@ -292,137 +292,148 @@
         android:src="@drawable/ic_lock"
         android:visibility="gone" />
 
-    <!-- Control overlay: the flat reference layout (aligned
-         100% to the reference player in vc20) — white controls
-         floating directly over the video, no backgrounds, no
-         pill, no accent tint anywhere; text carries a drop
-         shadow for legibility. Top bar: back, fading filename,
-         decoder badge (HW/SW), queue, audio, subtitles. The
-         hamburger sits at the right edge just below the top
-         bar. Centre: previous / play / next as plain glyphs.
-         Above the seekbar: "current / total" on the left;
-         plain-text speed, the rotate button and a hide-controls
-         chevron on the right. Bottom: six flat icons grouped
-         at the left — lock, aspect, zoom, background play,
-         shuffle, repeat. -->
+    <!-- Control overlay (vc24, aligned to the new reference
+         frame): every control cluster sits in a translucent
+         dark pill — nothing floats bare on the video. Top-left
+         pill: back arrow + filename. Top-right pill: the HW/SW
+         decoder badge, audio track, subtitles and the ⋮
+         overflow (the queue moved into that menu). Centre: the
+         play/pause button is a soft grey rounded square;
+         previous/next flank it only when the queue actually
+         has a previous/next item. Bottom-left pill: lock,
+         aspect, background play, speed (gauge icon); beside it
+         a small pill of its own for the A-B loop. Bottom-right
+         pill: PiP and rotate. Seek row: current time at the far
+         left, total at the far right, and between them the
+         thick rounded seekbar with its periwinkle fill and
+         pill thumb. Shuffle, repeat, zoom and hide-controls
+         live in the ⋮ menu. -->
     <LinearLayout
         android:id="@+id/controls_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top bar -->
+        <!-- Top row: two pills -->
         <LinearLayout
             android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingTop="6dp"
-            android:paddingEnd="4dp"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
             android:paddingBottom="6dp">
 
-            <ImageButton
-                android:id="@+id/btn_back"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Back"
-                android:padding="11dp"
-                android:src="@drawable/ic_back" />
-
-            <TextView
-                android:id="@+id/player_title"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:fadingEdge="horizontal"
-                android:maxLines="1"
-                android:requiresFadingEdge="horizontal"
-                android:shadowColor="#80000000"
-                android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <!-- Decoder badge: HW = hardware decode path, SW =
-                 VLC software decoding. Tapping opens the engine
-                 menu (framework / VLC hardware / VLC software). -->
-            <TextView
-                android:id="@+id/btn_decoder"
+            <LinearLayout
                 android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:minWidth="40dp"
-                android:paddingStart="6dp"
-                android:paddingEnd="6dp"
-                android:shadowColor="#80000000"
-                android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="3"
-                android:text="HW"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:layout_height="wrap_content"
+                android:background="@drawable/player_pill_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="3dp">
 
-            <ImageButton
-                android:id="@+id/btn_queue"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Play queue"
-                android:padding="11dp"
-                android:src="@drawable/ic_queue" />
+                <ImageButton
+                    android:id="@+id/btn_back"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Back"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_back" />
 
-            <ImageButton
-                android:id="@+id/btn_audio"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Audio track"
-                android:padding="11dp"
-                android:src="@drawable/ic_audio_track" />
+                <TextView
+                    android:id="@+id/player_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:maxWidth="280dp"
+                    android:textColor="#FFFFFF"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
-            <ImageButton
-                android:id="@+id/btn_subs"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Subtitles"
-                android:padding="11dp"
-                android:src="@drawable/ic_subtitle" />
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/player_pill_bg"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="3dp">
+
+                <!-- Decoder badge: HW = hardware decode path,
+                     SW = VLC software decoding. Tapping opens
+                     the engine menu (framework / VLC hardware /
+                     VLC software) — unchanged behaviour. -->
+                <TextView
+                    android:id="@+id/btn_decoder"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:minWidth="40dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:text="HW"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ImageButton
+                    android:id="@+id/btn_audio"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Audio track"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_audio_track" />
+
+                <ImageButton
+                    android:id="@+id/btn_subs"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Subtitles"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_subtitle" />
+
+                <ImageButton
+                    android:id="@+id/btn_more"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="More options"
+                    android:padding="10dp"
+                    android:src="@drawable/ic_more_vert" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- Centre transport (vc20): previous / play / next as
-             plain white glyphs floating on the video — no pill,
-             no ring, no tint, exactly the reference layout. The
+        <!-- Centre transport (vc24): the play/pause button is
+             a soft grey rounded square, as in the reference.
+             Previous/next flank it only when the queue actually
+             has a previous/next item (updatePrevNextVisibility)
+             — a single video shows just the square. The
              container is not clickable, so touches between the
              buttons still fall through to the video's tap /
-             double-tap zones. The hamburger menu sits at the
-             right edge just below the top bar, as in the
-             reference. -->
+             double-tap zones. -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
-
-            <ImageButton
-                android:id="@+id/btn_more"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
-                android:layout_gravity="top|end"
-                android:layout_marginTop="2dp"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:contentDescription="More options"
-                android:padding="11dp"
-                android:src="@drawable/ic_hamburger" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -433,36 +444,38 @@
 
                 <ImageButton
                     android:id="@+id/btn_prev"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Previous video"
-                    android:padding="12dp"
+                    android:padding="11dp"
                     android:src="@android:drawable/ic_media_previous" />
 
                 <ImageButton
                     android:id="@+id/btn_play_center"
-                    android:layout_width="68dp"
-                    android:layout_height="68dp"
-                    android:layout_marginStart="20dp"
-                    android:layout_marginEnd="20dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_marginStart="22dp"
+                    android:layout_marginEnd="22dp"
+                    android:background="@drawable/player_play_bg"
                     android:contentDescription="Play or pause"
-                    android:padding="15dp"
+                    android:foreground="?android:attr/selectableItemBackgroundBorderless"
+                    android:padding="17dp"
                     android:src="@android:drawable/ic_media_pause" />
 
                 <ImageButton
                     android:id="@+id/btn_next"
-                    android:layout_width="50dp"
-                    android:layout_height="50dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Next video"
-                    android:padding="12dp"
+                    android:padding="11dp"
                     android:src="@android:drawable/ic_media_next" />
             </LinearLayout>
         </FrameLayout>
 
-        <!-- Bottom block -->
+        <!-- Bottom block (vc24): the action pills sit above
+             the seek row, as in the reference. -->
         <LinearLayout
             android:id="@+id/bottom_block"
             android:layout_width="match_parent"
@@ -471,12 +484,137 @@
             android:paddingStart="12dp"
             android:paddingTop="4dp"
             android:paddingEnd="12dp"
-            android:paddingBottom="6dp">
+            android:paddingBottom="8dp">
 
-            <!-- Time / speed / rotate row -->
+            <!-- Pill row: bottom-left pill (lock, aspect,
+                 background play, speed), the separate A-B loop
+                 pill, and the bottom-right pill (PiP, rotate).
+                 Shuffle, repeat and zoom moved into the ⋮
+                 menu — nothing was dropped. -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/player_pill_bg"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="3dp">
+
+                    <ImageButton
+                        android:id="@+id/btn_lock"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Lock controls"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_lock" />
+
+                    <ImageButton
+                        android:id="@+id/btn_aspect"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Aspect ratio"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_aspect" />
+
+                    <ImageButton
+                        android:id="@+id/btn_background"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Background play"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_background_play" />
+
+                    <!-- Speed (vc24): the gauge icon opens the
+                         same speed picker the old "1.0" text
+                         did; the current rate is its content
+                         description. -->
+                    <ImageButton
+                        android:id="@+id/btn_speed"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Playback speed"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_s_speed" />
+                </LinearLayout>
+
+                <!-- A-B loop (vc24): its own small pill beside
+                     the action pill — loop icon + "AB"; tints
+                     periwinkle while a loop is armed/active. -->
+                <TextView
+                    android:id="@+id/btn_ab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/player_pill_bg"
+                    android:drawableStart="@drawable/ic_repeat"
+                    android:drawablePadding="5dp"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="10dp"
+                    android:text="AB"
+                    android:textColor="#B3FFFFFF"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/player_pill_bg"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="3dp">
+
+                    <ImageButton
+                        android:id="@+id/btn_pip"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Picture in picture"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_pip" />
+
+                    <ImageButton
+                        android:id="@+id/btn_rotate"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Rotate / orientation"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_rotate" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Seek row (vc24): current time at the far left,
+                 total at the far right, the thick rounded
+                 seekbar between them (the glass-seekbar option
+                 still wraps this row at runtime). -->
+            <LinearLayout
+                android:id="@+id/seek_row"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -484,6 +622,7 @@
                     android:id="@+id/time_current"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:minWidth="42dp"
                     android:shadowColor="#80000000"
                     android:shadowDx="0"
                     android:shadowDy="1"
@@ -492,21 +631,24 @@
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <SeekBar
+                    android:id="@+id/seek_bar"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:shadowColor="#80000000"
-                    android:shadowDx="0"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:text=" / "
-                    android:textColor="#B3FFFFFF"
-                    android:textSize="13sp" />
+                    android:layout_marginStart="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:layout_weight="1"
+                    android:max="1000"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="0dp"
+                    android:thumb="@drawable/seek_thumb_pill" />
 
                 <TextView
                     android:id="@+id/time_total"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:gravity="end"
+                    android:minWidth="42dp"
                     android:shadowColor="#80000000"
                     android:shadowDx="0"
                     android:shadowDy="1"
@@ -514,133 +656,6 @@
                     android:text="00:00"
                     android:textColor="#B3FFFFFF"
                     android:textSize="13sp" />
-
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_weight="1" />
-
-                <!-- Speed as plain text (3.4): tap opens the picker. -->
-                <TextView
-                    android:id="@+id/btn_speed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:gravity="center"
-                    android:minWidth="44dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:shadowColor="#80000000"
-                    android:shadowDx="0"
-                    android:shadowDy="1"
-                    android:shadowRadius="3"
-                    android:text="1.0"
-                    android:textColor="#FFFFFF"
-                    android:textSize="14sp" />
-
-                <ImageButton
-                    android:id="@+id/btn_rotate"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Rotate / orientation"
-                    android:padding="9dp"
-                    android:src="@drawable/ic_rotate" />
-
-                <!-- Edge chevron (vc20, from the reference):
-                     tapping it fades the controls out, the same
-                     fade as the auto-hide. -->
-                <ImageButton
-                    android:id="@+id/btn_collapse"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Hide controls"
-                    android:padding="10dp"
-                    android:src="@drawable/ic_chevron_left" />
-            </LinearLayout>
-
-            <!-- Seek row: full-width thin bar (the glass-seekbar
-                 option still wraps this row at runtime). -->
-            <LinearLayout
-                android:id="@+id/seek_row"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <SeekBar
-                    android:id="@+id/seek_bar"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:max="1000"
-                    android:paddingStart="0dp"
-                    android:paddingEnd="0dp"
-                    android:thumb="@drawable/seek_thumb_white" />
-            </LinearLayout>
-
-            <!-- Bottom icon row (vc20): six flat buttons grouped
-                 at the left, as in the reference — lock, aspect,
-                 zoom, background play, shuffle, repeat. -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="start|center_vertical"
-                android:orientation="horizontal">
-
-                <ImageButton
-                    android:id="@+id/btn_lock"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Lock controls"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_lock" />
-
-                <ImageButton
-                    android:id="@+id/btn_aspect"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Aspect ratio"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_aspect" />
-
-                <ImageButton
-                    android:id="@+id/btn_zoom"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Zoom"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_zoom" />
-
-                <ImageButton
-                    android:id="@+id/btn_background"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Background play"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_background_play" />
-
-                <ImageButton
-                    android:id="@+id/btn_shuffle"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Shuffle"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_shuffle" />
-
-                <ImageButton
-                    android:id="@+id/btn_repeat"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Repeat"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_repeat" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

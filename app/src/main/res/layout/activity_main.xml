@@ -31,7 +31,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="@string/app_name"
+                android:text="@string/home_title"
                 android:textColor="?attr/vyronTextPrimary"
                 android:textSize="24sp"
                 android:textStyle="bold" />
@@ -245,89 +245,117 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <!-- Header (vc24, REX-style): a plain back arrow
+                     and the group name as a large title on the
+                     left; Search, Layout and Settings icons on
+                     the right. The old Sort / Order / View button
+                     row is gone — those controls live in the
+                     Layout icon's menu now (same settings). -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="8dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="6dp">
+                    android:paddingStart="6dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="8dp">
 
-                    <Button
+                    <ImageButton
                         android:id="@+id/folder_back"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="‹ Home" />
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Back"
+                        android:padding="11dp"
+                        android:src="@drawable/ic_back"
+                        android:tint="?attr/vyronTextPrimary" />
 
                     <TextView
                         android:id="@+id/folder_name"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="4dp"
                         android:layout_weight="1"
                         android:ellipsize="end"
                         android:maxLines="1"
                         android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="17sp"
+                        android:textSize="21sp"
                         android:textStyle="bold" />
+
+                    <ImageButton
+                        android:id="@+id/btn_detail_search"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Search in this group"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_search"
+                        android:tint="?attr/vyronTextPrimary" />
+
+                    <ImageButton
+                        android:id="@+id/btn_detail_layout"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="View and sort options"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_view_grid"
+                        android:tint="?attr/vyronTextPrimary" />
+
+                    <ImageButton
+                        android:id="@+id/btn_detail_settings"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Settings"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_nav_settings"
+                        android:tint="?attr/vyronTextPrimary" />
                 </LinearLayout>
 
-                <!-- View options (2.1): the folder view has its own
-                     sort setting (3.4, Name ascending by default);
-                     the grid/list toggle is shared with Home. -->
+                <!-- Detail search (vc24): expands under the
+                     header and filters THIS group's videos live;
+                     closing it restores the full list. -->
                 <LinearLayout
+                    android:id="@+id/detail_search_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:paddingBottom="8dp">
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="8dp"
+                    android:visibility="gone">
 
-                    <TextView
-                        android:id="@+id/btn_sort_f"
+                    <EditText
+                        android:id="@+id/detail_search_box"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:background="@drawable/search_bg"
-                        android:ellipsize="end"
-                        android:gravity="center"
+                        android:hint="Search in this group"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
                         android:maxLines="1"
-                        android:paddingStart="8dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="8dp"
-                        android:paddingBottom="8dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="10dp"
                         android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
+                        android:textColorHint="?attr/vyronTextSecondary"
+                        android:textSize="15sp" />
 
-                    <TextView
-                        android:id="@+id/btn_order_f"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/search_bg"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="8dp"
-                        android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
-
-                    <TextView
-                        android:id="@+id/btn_view_f"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/search_bg"
-                        android:gravity="center"
-                        android:paddingStart="12dp"
-                        android:paddingTop="8dp"
-                        android:paddingEnd="12dp"
-                        android:paddingBottom="8dp"
-                        android:textColor="?attr/vyronTextPrimary"
-                        android:textSize="13sp" />
+                    <ImageButton
+                        android:id="@+id/btn_detail_search_close"
+                        android:layout_width="42dp"
+                        android:layout_height="42dp"
+                        android:layout_marginStart="6dp"
+                        android:background="?android:attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Close search"
+                        android:padding="10dp"
+                        android:src="@drawable/ic_close"
+                        android:tint="?attr/vyronTextPrimary" />
                 </LinearLayout>
 
                 <ListView

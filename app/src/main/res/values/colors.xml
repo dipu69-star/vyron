@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Adaptive-icon background (vc24): the deep blue-violet
+         sampled from the YREX logo artwork's own background, so
+         the full-bleed foreground blends at any mask shape. -->
+    <color name="ic_launcher_background">#1B1F54</color>
+
     <!-- Dark palette (default) -->
     <color name="bg_dark">#0D1B1E</color>
     <color name="bg_bar">#10262A</color>

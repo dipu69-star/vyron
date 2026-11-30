@@ -40,6 +40,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
@@ -170,9 +171,16 @@ public class MainActivity extends Activity {
     private ImageButton resumeFab;
     private ImageButton btnBarLayout;
 
-    // Group-detail view options (2.1/3.4): the detail has its own
-    // sort setting; its list/grid toggle is the shared video one.
-    private TextView btnSortF, btnOrderF, btnViewF;
+    // Group-detail header (vc24): the Layout icon's menu carries
+    // the detail's view toggle and its own sort setting; the
+    // detail search filters the open group's videos live.
+    private ImageButton btnDetailLayout;
+    private View detailSearchRow;
+    private EditText detailSearchBox;
+    private String detailQuery = "";
+    /** The open group's full, unfiltered video list — the detail
+     *  search filters a view of this, never the original. */
+    private final List<VideoItem> detailVideos = new ArrayList<>();
 
     // Multi-select (2.1)
     private View selectionBar;
@@ -541,6 +549,42 @@ public class MainActivity extends Activity {
     // Tabs
     // ------------------------------------------------------------------
 
+    /**
+     * Whether the group detail (folder / series / collection) is
+     * the view actually on screen. The detail lives inside the
+     * Home tab, so it only counts while Home is the showing tab —
+     * switching away (e.g. the app-bar gear) leaves the detail
+     * flagged VISIBLE inside the hidden Home view, and the nav
+     * must still serve the tab the user is looking at.
+     */
+    private boolean groupDetailOnScreen() {
+        return folderDetail != null
+                && folderDetail.getVisibility() == View.VISIBLE
+                && currentTab == TAB_HOME;
+    }
+
+    /**
+     * vc24: the bottom navigation belongs to the tab roots. It
+     * hides while the group detail is open (the detail gets the
+     * full screen height), while selecting (the floating action
+     * bar owns the bottom edge), and until the video permission
+     * is granted. Every path that opens or closes one of those
+     * states — card tap, back press, tab switch, selection
+     * enter/exit, the file-op refresh that can close a detail —
+     * funnels through here, so the nav can never end up stuck
+     * hidden at a tab root or stuck shown over a detail. The nav
+     * sits in the layout flow above the mini player, so hiding it
+     * also drops the mini player to the bottom edge and grows the
+     * tab area; no list padding is ever covered.
+     */
+    private void updateBottomNavVisibility() {
+        if (bottomNav == null) return;
+        boolean show = hasVideoPermission()
+                && !selecting
+                && !groupDetailOnScreen();
+        bottomNav.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
     private void showTab(int tab) {
         // A tab hidden in Settings (2.5) can never be shown; fall
         // back to Home instead of a blank screen.
@@ -588,6 +632,10 @@ public class MainActivity extends Activity {
             }
             refreshMusicList();
         }
+        // vc24: a tab switch can enter or leave an open group
+        // detail (the detail stays open inside Home), so the nav
+        // is re-evaluated for the tab now on screen.
+        updateBottomNavVisibility();
     }
 
     private String audioPermission() {
@@ -1006,7 +1054,15 @@ public class MainActivity extends Activity {
         homeBrowse.setVisibility(!detailOpen && !searching
                 ? View.VISIBLE : View.GONE);
 
-        boolean fabShow = !detailOpen && !searching
+        // vc24: the resume FAB also lives inside the group
+        // detail (the reference shows it there too). It hides
+        // while searching or selecting (both fold into
+        // `searching`) and while the detail search row is open;
+        // the watch-history and resumable-video rules are
+        // unchanged.
+        boolean detailSearchOpen = detailSearchRow != null
+                && detailSearchRow.getVisibility() == View.VISIBLE;
+        boolean fabShow = !searching && !detailSearchOpen
                 && AppSettings.watchHistory(this)
                 && lastPlayedVideo() != null;
         resumeFab.setVisibility(fabShow ? View.VISIBLE : View.GONE);
@@ -1140,33 +1196,163 @@ public class MainActivity extends Activity {
     // layout toggle instead.)
     // ------------------------------------------------------------------
 
+    /**
+     * Group-detail header wiring (vc24): the Search icon expands
+     * the in-group search field, the Layout icon opens the menu
+     * holding the view toggle + the detail's sort options (the
+     * old Sort / Order / View button row), and the gear leaves
+     * the detail for the Settings tab.
+     */
     private void setupViewControls() {
-        btnSortF = findViewById(R.id.btn_sort_f);
-        btnOrderF = findViewById(R.id.btn_order_f);
-        btnViewF = findViewById(R.id.btn_view_f);
-
-        btnSortF.setOnClickListener(v -> showSortDialog(true));
-        btnOrderF.setOnClickListener(v -> {
-            AppSettings.setFolderSortAscending(this,
-                    !AppSettings.folderSortAscending(this));
-            refreshLibraryViews();
+        btnDetailLayout = findViewById(R.id.btn_detail_layout);
+        btnDetailLayout.setOnClickListener(
+                v -> showDetailLayoutMenu(btnDetailLayout));
+        findViewById(R.id.btn_detail_settings).setOnClickListener(v -> {
+            closeFolderDetail();
+            showTab(TAB_SETTINGS);
         });
-        btnViewF.setOnClickListener(v -> {
-            if (selecting) exitSelection();
-            AppSettings.setGridView(this, !AppSettings.isGridView(this));
-            refreshLibraryViews();
+        detailSearchRow = findViewById(R.id.detail_search_row);
+        detailSearchBox = findViewById(R.id.detail_search_box);
+        findViewById(R.id.btn_detail_search).setOnClickListener(
+                v -> setDetailSearchOpen(true));
+        findViewById(R.id.btn_detail_search_close).setOnClickListener(
+                v -> setDetailSearchOpen(false));
+        detailSearchBox.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                detailQuery = s.toString().trim();
+                applyDetailFilter();
+            }
+            @Override public void afterTextChanged(Editable s) { }
         });
-        updateViewControlLabels();
     }
 
-    private void updateViewControlLabels() {
-        if (btnSortF == null) return;
-        btnSortF.setText("Sort: "
-                + AppSettings.SORT_LABELS[AppSettings.folderSortField(this)]);
-        btnOrderF.setText(AppSettings.folderSortAscending(this)
-                ? "↑ Asc" : "↓ Desc");
-        btnViewF.setText(AppSettings.isGridView(this)
-                ? "List view" : "Grid view");
+    /**
+     * The Layout icon's menu (vc24): three checkable groups — the
+     * List/Grid view toggle, the detail's sort field and the
+     * sort direction. Every capability of the old button row
+     * survives here, writing the same settings keys; the view
+     * toggle still exits selection first, as the old View button
+     * did.
+     */
+    private void showDetailLayoutMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(1, 1, 0, "List").setCheckable(true);
+        menu.getMenu().add(1, 2, 1, "Grid").setCheckable(true);
+        menu.getMenu().setGroupCheckable(1, true, true);
+        menu.getMenu().findItem(AppSettings.isGridView(this) ? 2 : 1)
+                .setChecked(true);
+        for (int i = 0; i < AppSettings.SORT_LABELS.length; i++) {
+            menu.getMenu().add(2, 100 + i, 2 + i,
+                    "Sort: " + AppSettings.SORT_LABELS[i])
+                    .setCheckable(true);
+        }
+        menu.getMenu().setGroupCheckable(2, true, true);
+        menu.getMenu().findItem(100 + AppSettings.folderSortField(this))
+                .setChecked(true);
+        menu.getMenu().add(3, 200, 10, "Ascending").setCheckable(true);
+        menu.getMenu().add(3, 201, 11, "Descending").setCheckable(true);
+        menu.getMenu().setGroupCheckable(3, true, true);
+        menu.getMenu().findItem(AppSettings.folderSortAscending(this)
+                ? 200 : 201).setChecked(true);
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == 1 || id == 2) {
+                if (selecting) exitSelection();
+                AppSettings.setGridView(this, id == 2);
+                refreshDetailView();
+                return true;
+            }
+            if (id >= 100 && id < 100 + AppSettings.SORT_LABELS.length) {
+                AppSettings.setFolderSortField(this, id - 100);
+                refreshDetailView();
+                return true;
+            }
+            if (id == 200 || id == 201) {
+                AppSettings.setFolderSortAscending(this, id == 200);
+                refreshDetailView();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    /** Re-applies sort/view to the open group detail — whichever
+     *  group kind is open (folder, series or collection). */
+    private void refreshDetailView() {
+        if (folderDetail != null
+                && folderDetail.getVisibility() == View.VISIBLE) {
+            applyFolderVideos();
+            updateFolderViewVisibility();
+        }
+    }
+
+    /** Opens or closes the detail search (vc24). Closing clears
+     *  the query, which restores the group's full list. */
+    private void setDetailSearchOpen(boolean open) {
+        if (detailSearchRow == null) return;
+        detailSearchRow.setVisibility(open ? View.VISIBLE : View.GONE);
+        InputMethodManager imm = (InputMethodManager)
+                getSystemService(INPUT_METHOD_SERVICE);
+        if (open) {
+            detailSearchBox.requestFocus();
+            if (imm != null) {
+                imm.showSoftInput(detailSearchBox,
+                        InputMethodManager.SHOW_IMPLICIT);
+            }
+        } else {
+            if (detailSearchBox.getText().length() > 0) {
+                // The watcher clears detailQuery and re-filters.
+                detailSearchBox.setText("");
+            } else {
+                detailQuery = "";
+                applyDetailFilter();
+            }
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(
+                        detailSearchBox.getWindowToken(), 0);
+            }
+        }
+        updateHomeModeVisibility();
+    }
+
+    /** Collapses the detail search without touching the list:
+     *  used when a detail opens or closes, so no query or open
+     *  search row ever leaks into the next group. */
+    private void resetDetailSearch() {
+        detailQuery = "";
+        if (detailSearchBox != null
+                && detailSearchBox.getText().length() > 0) {
+            detailSearchBox.setText("");
+        }
+        if (detailSearchRow != null) {
+            detailSearchRow.setVisibility(View.GONE);
+        }
+    }
+
+    /** Pushes the open group's videos into both detail adapters,
+     *  filtered by the detail search query when one is active.
+     *  The full list (detailVideos) is never mutated. */
+    private void applyDetailFilter() {
+        if (folderVideosAdapter == null) return;
+        List<VideoItem> show;
+        if (detailQuery.isEmpty()) {
+            show = detailVideos;
+        } else {
+            String q = detailQuery.toLowerCase(Locale.US);
+            show = new ArrayList<>();
+            for (VideoItem v : detailVideos) {
+                if (v.title != null
+                        && v.title.toLowerCase(Locale.US).contains(q)) {
+                    show.add(v);
+                }
+            }
+        }
+        folderVideosAdapter.setVideos(show);
+        folderVideosAdapter.setStates(states);
+        folderGridAdapter.setVideos(show);
+        folderGridAdapter.setStates(states);
     }
 
     private void showSortDialog(boolean folder) {
@@ -1190,7 +1376,6 @@ public class MainActivity extends Activity {
 
     /** Re-applies sort/view settings to Home and the open folder. */
     private void refreshLibraryViews() {
-        updateViewControlLabels();
         rebuildHome();
         if (openFolderPath != null && folderDetail.getVisibility() == View.VISIBLE) {
             applyFolderVideos();
@@ -1318,7 +1503,9 @@ public class MainActivity extends Activity {
         if (selectionActionBar != null) {
             selectionActionBar.setVisibility(View.VISIBLE);
         }
-        if (bottomNav != null) bottomNav.setVisibility(View.GONE);
+        // vc24: `selecting` is already set, so the shared rule
+        // hides the nav (as it did directly before).
+        updateBottomNavVisibility();
         updateMiniPlayer();
         updateSelectionBar();
         rebuildHome(); // collapses the list to All Videos while selecting
@@ -1333,10 +1520,11 @@ public class MainActivity extends Activity {
         if (selectionActionBar != null) {
             selectionActionBar.setVisibility(View.GONE);
         }
-        if (bottomNav != null) {
-            bottomNav.setVisibility(
-                    hasVideoPermission() ? View.VISIBLE : View.GONE);
-        }
+        // vc24: the shared rule restores the nav at a tab root —
+        // but NOT when selection was inside the group detail,
+        // where the detail is still open and keeps the full
+        // height (the old code wrongly brought the nav back).
+        updateBottomNavVisibility();
         updateMiniPlayer();
         rebuildHome();
         pushSelectionToFolderAdapters();
@@ -2150,8 +2338,11 @@ public class MainActivity extends Activity {
     /** Shows the group detail inside Home and puts every other
      *  Home surface (browser, search list, FAB, empty text) away. */
     private void showGroupDetail() {
+        resetDetailSearch();
         folderDetail.setVisibility(View.VISIBLE);
         updateHomeModeVisibility();
+        // vc24: the detail takes the full height — nav hides.
+        updateBottomNavVisibility();
     }
 
     /**
@@ -2225,24 +2416,36 @@ public class MainActivity extends Activity {
                     : folderMap.get(openFolderPath);
             videos = sortedCopyFolder(raw != null ? raw : new ArrayList<>());
         }
-        folderVideosAdapter.setVideos(videos);
-        folderVideosAdapter.setStates(states);
-        folderGridAdapter.setVideos(videos);
-        folderGridAdapter.setStates(states);
+        // vc24: the adapters are fed through the detail filter,
+        // so an active in-group search survives a re-sort or a
+        // library refresh; detailVideos keeps the full list.
+        detailVideos.clear();
+        detailVideos.addAll(videos);
+        applyDetailFilter();
     }
 
     private void updateFolderViewVisibility() {
         boolean grid = AppSettings.isGridView(this);
         folderVideosList.setVisibility(grid ? View.GONE : View.VISIBLE);
         folderGrid.setVisibility(grid ? View.VISIBLE : View.GONE);
+        // The Layout icon shows the mode a tap on the menu's
+        // other entry would give — the app-bar toggle's
+        // convention (vc24).
+        if (btnDetailLayout != null) {
+            btnDetailLayout.setImageResource(grid
+                    ? R.drawable.ic_view_list : R.drawable.ic_view_grid);
+        }
     }
 
     private void closeFolderDetail() {
         openFolderPath = null;
         openCollection = null;
         openSeriesKey = null;
+        resetDetailSearch();
         folderDetail.setVisibility(View.GONE);
         updateHomeModeVisibility();
+        // vc24: back at the Home root — the nav returns.
+        updateBottomNavVisibility();
     }
 
     /**
@@ -3772,7 +3975,7 @@ public class MainActivity extends Activity {
 
     /** Dialog shown when GitHub has a newer VYRON release than this build. */
     private void showUpdateDialog(UpdateChecker.Result result) {
-        String message = "VYRON " + result.latestVersion + " is available.";
+        String message = "YREX Player " + result.latestVersion + " is available.";
         if (result.notes != null && !result.notes.isEmpty()) {
             message += "\n\n" + result.notes;
         }

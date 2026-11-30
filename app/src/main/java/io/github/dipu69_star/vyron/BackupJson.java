@@ -189,7 +189,7 @@ public final class BackupJson {
         }
         JSONObject root = new JSONObject(text);
         if (!"vyron".equals(root.optString("app"))) {
-            throw new JSONException("Not a VYRON backup file");
+            throw new JSONException("Not a YREX Player backup file");
         }
 
         JSONObject settings = root.optJSONObject("settings");

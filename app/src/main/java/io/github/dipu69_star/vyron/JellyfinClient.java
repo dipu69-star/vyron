@@ -37,7 +37,7 @@ public final class JellyfinClient {
 
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
-    private static final String CLIENT_NAME = "VYRON";
+    private static final String CLIENT_NAME = "YREX Player";
     private static final String CLIENT_VERSION = "2.5";
 
     /** One library view or media item, flattened for the browser UI. */

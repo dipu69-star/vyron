@@ -584,7 +584,7 @@ public class PlaybackService extends Service {
     }
 
     private Notification buildNotification() {
-        String title = session != null ? session.title() : "VYRON";
+        String title = session != null ? session.title() : "YREX Player";
         boolean playing = isPlaying();
         Intent openApp = new Intent(this, MainActivity.class);
         openApp.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -600,7 +600,7 @@ public class PlaybackService extends Service {
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle(title)
-                .setContentText("VYRON — background audio")
+                .setContentText("YREX Player — background audio")
                 .setContentIntent(content)
                 .setOngoing(playing)
                 .setShowWhen(false)

@@ -94,7 +94,7 @@ public class VinylView extends View {
             labelPaint.setColor(accentColor);
             canvas.drawCircle(cx, cy, labelR, labelPaint);
             textPaint.setTextSize(labelR * 0.42f);
-            canvas.drawText("VYRON", cx, cy + labelR * 0.15f, textPaint);
+            canvas.drawText("YREX", cx, cy + labelR * 0.15f, textPaint);
         }
 
         // Spindle hole.

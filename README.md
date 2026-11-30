@@ -1,26 +1,48 @@
-# VYRON — Video Player
+# YREX Player — Video Player
 
-A real native Android video player in the style of MX Player. VYRON scans the
+A real native Android video player in the style of MX Player. YREX Player scans the
 phone's own storage and lists every video it finds — no uploading, no accounts,
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.4 (versionCode 23) — the **Network tab is
-  rebuilt clean**, REX-style: it carries its own "Network"
-  header with a settings gear (the shared app bar steps
-  aside while it shows), a **Stream Link** field whose side
-  button pastes the clipboard while empty and becomes Play
-  once there is text (the keyboard's Go key plays too),
-  saved servers and SMB shares unified into **one Local
-  Network list** of clean cards — same saved data and
-  credentials, same tap-to-browse and long-press Open /
-  Edit / Delete — behind a single calm "No network
-  connections" empty card, **Share over Wi-Fi** as one tidy
-  card with a "Start sharing" pill (the same share flow
-  behind it), the stream history below, and a floating
-  **"+ Add connection"** pill that opens a chooser for the
-  two existing add flows. No grey slab buttons remain on
-  the tab. Before it, vc22 — multi-select is redesigned
+- **Version:** 3.4 (versionCode 24) — **the app is now
+  YREX Player**, with a new glossy "Y" launcher logo (all
+  densities plus an adaptive icon; the artwork is kept in
+  `docs/logo/`). Same package, same signing key, same repo —
+  it installs as an update over every earlier build and the
+  in-app update checker keeps working exactly as before.
+  Also in vc24: the **bottom navigation hides while a
+  folder / series / collection detail is open** and returns
+  at any tab root; the **group detail header is rebuilt
+  REX-style** — a plain back arrow and the group name as a
+  large title, with a **Search** icon (a live filter over
+  the open group's videos), a **Layout** icon whose menu
+  holds the List/Grid toggle and the detail's sort field
+  and direction (everything the old Sort / Order / View
+  button row did) and a **Settings gear** that exits the
+  detail to the Settings tab; the **resume button now also
+  shows inside group details**; and the **player is rebuilt
+  to the clean pill design** — a top-left pill (back +
+  filename), a top-right pill (the HW/SW decoder badge,
+  audio track, subtitles, ⋮), a soft grey rounded-square
+  centre play button with previous/next shown only when the
+  queue actually has them, a bottom-left pill (lock,
+  aspect, background play, speed gauge) with a separate
+  small **A-B loop pill** beside it, a bottom-right pill
+  (PiP, rotate), and a **thick rounded seekbar** with a pale
+  periwinkle fill and a small pill thumb, current time at
+  the far left and total at the far right. Shuffle, repeat,
+  zoom, the play queue and hide-controls live in the ⋮
+  menu; the player settings sheet is untouched, so nothing
+  was dropped — and the seekbar now glides smoothly between
+  updates instead of stepping. Before it, vc23 — the
+  **Network tab rebuilt clean**, REX-style: its own
+  "Network" header with a settings gear, a **Stream Link**
+  field whose side button pastes the clipboard while empty
+  and becomes Play once there is text, saved servers and
+  SMB shares unified into **one Local Network list**, Share
+  over Wi-Fi as one tidy card, and a floating **"+ Add
+  connection"** pill. Before it, vc22 — multi-select is redesigned
   REX-style: a clean top bar (✕ · "X / N Selected" ·
   a ⋮ menu with Select all and the single-item options), a
   small round accent check badge on the thumbnail's corner
@@ -92,12 +114,12 @@ nothing leaves the device.
 1. Download `Vyron.apk` from **Releases** below.
 2. Open the file — the install will start.
 3. **An "App scan recommended" box may appear — don't worry.**
-   Google Play Protect shows this box because VYRON is not on the Play Store;
+   Google Play Protect shows this box because YREX Player is not on the Play Store;
    it appears for **every** app installed from outside the Play Store.
    👉 Tap **"Install without scanning"**, then tap **Install** — that's it!
 4. No scan is needed, and the app is completely free.
 
-> VYRON is fully **open source** — the complete code is right here on this page.
+> YREX Player is fully **open source** — the complete code is right here on this page.
 > No ads, no account needed, and your videos never leave your device.
 
 ## What's in 2.0 (Phase 1)

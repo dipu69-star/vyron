@@ -3,6 +3,7 @@ package io.github.dipu69_star.vyron;
 import android.animation.Animator;
 import android.animation.AnimatorSet;
 import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -158,7 +159,7 @@ public class PlayerActivity extends Activity {
             {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
     // (3.4: the fixed 3 s hide delay became the Controller timeout
     // setting — see controllerTimeoutMs().)
-    private static final long TICK_MS = 500;
+    private static final long TICK_MS = 250;
     private static final long DOUBLE_TAP_MS = 300;
     private static final long LONG_PRESS_MS = 500;
 
@@ -190,7 +191,14 @@ public class PlayerActivity extends Activity {
     private LinearLayout overlay;
     private ImageButton playPauseBtn;
     private ImageButton playCenterBtn;
-    private TextView speedBtn;
+    // vc24: the speed control is the gauge icon in the bottom
+    // pill now (was the "1.0" text); the rate lives in its
+    // content description.
+    private ImageButton speedBtn;
+    /** The A-B loop pill (vc24): loop icon + "AB" text. */
+    private TextView abPill;
+    /** Glides the seek bar between ticks (vc24 smoothness). */
+    private ValueAnimator progressAnim;
     private SeekBar seekBar;
     private TextView timeCurrent;
     private TextView timeTotal;
@@ -486,7 +494,25 @@ public class PlayerActivity extends Activity {
                 }
                 if (dur > 0) {
                     seekBar.setMax(dur);
-                    seekBar.setProgress(pos);
+                    // Smooth progress (vc24): glide the bar to
+                    // the new position over one tick instead of
+                    // stepping; a jump (seek, A-B loop) lands
+                    // instantly.
+                    int cur = seekBar.getProgress();
+                    if (engPlaying() && Math.abs(pos - cur) <= 1500
+                            && pos != cur) {
+                        if (progressAnim != null) progressAnim.cancel();
+                        progressAnim = ValueAnimator.ofInt(cur, pos);
+                        progressAnim.setDuration(280);
+                        progressAnim.setInterpolator(
+                                new android.view.animation.LinearInterpolator());
+                        progressAnim.addUpdateListener(a ->
+                                seekBar.setProgress((int) a.getAnimatedValue()));
+                        progressAnim.start();
+                    } else {
+                        if (progressAnim != null) progressAnim.cancel();
+                        seekBar.setProgress(pos);
+                    }
                     timeCurrent.setText(VideoItem.formatDuration(pos));
                     timeTotal.setText(VideoItem.formatDuration(dur));
                 }
@@ -605,8 +631,11 @@ public class PlayerActivity extends Activity {
         seekRow = findViewById(R.id.seek_row);
         seekFx = findViewById(R.id.seek_fx);
         decoderBtn = findViewById(R.id.btn_decoder);
-        shuffleBtn = findViewById(R.id.btn_shuffle);
-        repeatBtn = findViewById(R.id.btn_repeat);
+        // vc24: the shuffle/repeat buttons left the layout (both
+        // live in the ⋮ menu now); shuffleBtn/repeatBtn stay null
+        // and their state updaters already null-guard. The A-B
+        // loop got its own pill beside the bottom action pill.
+        abPill = findViewById(R.id.btn_ab);
 
         scaleDetector = new ScaleGestureDetector(this,
                 new ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -661,13 +690,10 @@ public class PlayerActivity extends Activity {
         playCenterBtn.setOnClickListener(v -> togglePlayPause());
         findViewById(R.id.btn_prev).setOnClickListener(v -> playPrevious());
         findViewById(R.id.btn_next).setOnClickListener(v -> playNext());
-        // Speed is plain text now (3.4): tap opens the speed picker
-        // instead of cycling.
+        // Speed (vc24): the gauge icon in the bottom pill opens
+        // the same speed picker the old "1.0" text did.
         speedBtn.setOnClickListener(v -> showSpeedDialog());
         findViewById(R.id.btn_rotate).setOnClickListener(v -> cycleOrientation());
-        // Edge chevron (vc20, from the reference layout): fades
-        // the controls out, the same fade as the auto-hide.
-        findViewById(R.id.btn_collapse).setOnClickListener(v -> fadeOutControls());
         findViewById(R.id.btn_lock).setOnClickListener(v -> lockControls());
         findViewById(R.id.btn_aspect).setOnClickListener(v -> cycleAspect());
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
@@ -682,26 +708,27 @@ public class PlayerActivity extends Activity {
         playerTitle.setOnClickListener(v -> showMediaInfo());
         // Decoder badge (3.4): tap opens the engine menu.
         decoderBtn.setOnClickListener(v -> showDecoderMenu(decoderBtn));
-        findViewById(R.id.btn_queue).setOnClickListener(v -> showQueueDialog());
-        findViewById(R.id.btn_zoom).setOnClickListener(v -> cycleZoom());
-        shuffleBtn.setOnClickListener(v -> toggleShuffle());
-        // Repeat: one shared cycle action, the icon reflects the state.
-        repeatBtn.setOnClickListener(v -> cycleRepeat());
-        // Minimal UI (3.4 wiring): hides the top-right icon group
-        // (decoder, queue, audio, subtitles), the back button and
-        // the whole bottom icon row; filename, hamburger, centre
-        // transport, the time/speed row and the seek bar stay.
+        // vc24: PiP is a button in the bottom-right pill (the ⋮
+        // menu item calls the same enterPip()).
+        findViewById(R.id.btn_pip).setOnClickListener(v -> enterPip());
+        // vc24: the A-B loop pill runs the same cycle as the ⋮
+        // menu's A-B item.
+        abPill.setOnClickListener(v -> handleAbLoop());
+        updateAbPill();
+        // Minimal UI (3.4 wiring, vc24 layout): hides the top
+        // pills' inner controls, the back button and the bottom
+        // pills; filename, ⋮, centre transport and the seek row
+        // stay. Everything hidden remains reachable from the ⋮
+        // menu.
         minimalHiddenViews.add(findViewById(R.id.btn_back));
         minimalHiddenViews.add(decoderBtn);
-        minimalHiddenViews.add(findViewById(R.id.btn_queue));
         minimalHiddenViews.add(findViewById(R.id.btn_audio));
         minimalHiddenViews.add(findViewById(R.id.btn_subs));
         minimalHiddenViews.add(findViewById(R.id.btn_lock));
         minimalHiddenViews.add(findViewById(R.id.btn_aspect));
-        minimalHiddenViews.add(findViewById(R.id.btn_zoom));
         minimalHiddenViews.add(backgroundBtn);
-        minimalHiddenViews.add(shuffleBtn);
-        minimalHiddenViews.add(repeatBtn);
+        minimalHiddenViews.add(abPill);
+        minimalHiddenViews.add(findViewById(R.id.btn_pip));
         minimalHiddenViews.add(findViewById(R.id.btn_rotate));
         applyPlayerPanelSettings();
         applyMinimalUi();
@@ -718,6 +745,7 @@ public class PlayerActivity extends Activity {
             @Override
             public void onStartTrackingTouch(SeekBar sb) {
                 scrubbing = true;
+                if (progressAnim != null) progressAnim.cancel();
                 handler.removeCallbacks(hideRunnable);
             }
 
@@ -889,6 +917,9 @@ public class PlayerActivity extends Activity {
         videoHeight = 0;
         abA = -1;
         abB = -1;
+        updateAbPill();
+        if (progressAnim != null) progressAnim.cancel();
+        updatePrevNextVisibility();
         seekBar.setProgress(0);
         timeCurrent.setText("0:00");
         timeTotal.setText("0:00");
@@ -3770,10 +3801,7 @@ public class PlayerActivity extends Activity {
         }
         // Prev/next and background-play answer to their own panel
         // settings as well — re-assert them.
-        int pnVis = AppSettings.playerBool(this, AppSettings.PS_SHOW_PREV_NEXT)
-                ? View.VISIBLE : View.GONE;
-        if (prevBtn != null) prevBtn.setVisibility(pnVis);
-        if (nextBtn != null) nextBtn.setVisibility(pnVis);
+        updatePrevNextVisibility();
         if (backgroundBtn != null) {
             backgroundBtn.setVisibility(AppSettings.playerBool(this,
                     AppSettings.PS_SHOW_BACKGROUND)
@@ -3785,10 +3813,7 @@ public class PlayerActivity extends Activity {
         if (prevBtn == null || seekBar == null) return;
         boolean light = playerLightControls();
 
-        int pnVis = AppSettings.playerBool(this, AppSettings.PS_SHOW_PREV_NEXT)
-                ? View.VISIBLE : View.GONE;
-        prevBtn.setVisibility(pnVis);
-        nextBtn.setVisibility(pnVis);
+        updatePrevNextVisibility();
         backgroundBtn.setVisibility(AppSettings.playerBool(this,
                 AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
         applyMinimalUi();
@@ -3835,11 +3860,11 @@ public class PlayerActivity extends Activity {
             tint = 0xFFFFFFFF;
         }
         ColorStateList tintList = ColorStateList.valueOf(tint);
-        int[] tintIds = {R.id.btn_back, R.id.btn_queue, R.id.btn_audio,
+        int[] tintIds = {R.id.btn_back, R.id.btn_audio,
                 R.id.btn_subs, R.id.btn_more, R.id.btn_lock,
-                R.id.btn_aspect, R.id.btn_zoom, R.id.btn_rotate,
+                R.id.btn_aspect, R.id.btn_rotate,
                 R.id.btn_background, R.id.btn_prev, R.id.btn_next,
-                R.id.btn_play_center, R.id.btn_collapse,
+                R.id.btn_play_center, R.id.btn_pip,
                 R.id.btn_unlock};
         for (int id : tintIds) {
             View b = findViewById(id);
@@ -3856,8 +3881,9 @@ public class PlayerActivity extends Activity {
         playerTitle.setTextColor(ink);
         timeCurrent.setTextColor(ink);
         timeTotal.setTextColor(light ? 0xB314282C : 0xB3FFFFFF);
-        speedBtn.setTextColor(AppSettings.playerBool(this,
-                AppSettings.PS_MATCH_THEME) ? tint : ink);
+        speedBtn.setImageTintList(ColorStateList.valueOf(
+                AppSettings.playerBool(this, AppSettings.PS_MATCH_THEME)
+                        ? tint : ink));
         if (decoderBtn != null) decoderBtn.setTextColor(ink);
         updateRepeatButton();
         updateShuffleButton();
@@ -3922,10 +3948,11 @@ public class PlayerActivity extends Activity {
     }
 
     /**
-     * Seek thumb: since vc20 the layout pins a plain white dot
-     * (seek_thumb_white), so there is nothing to recolour — the
-     * legacy accent halo/core layers are no longer used and this
-     * simply re-asserts the thumb drawable.
+     * Seek thumb: since vc24 the layout pins the periwinkle pill
+     * thumb (seek_thumb_pill, a plain shape), so there is
+     * nothing to recolour — the legacy accent halo/core layers
+     * are no longer used and this simply re-asserts the thumb
+     * drawable.
      */
     private void styleSeekThumb() {
         if (seekBar == null) return;
@@ -3957,9 +3984,62 @@ public class PlayerActivity extends Activity {
     private void cycleRepeat() {
         repeatMode = (repeatMode + 1) % REPEAT_NAMES.length;
         updateRepeatButton();
+        updatePrevNextVisibility();
         Toast.makeText(this, "Repeat: " + REPEAT_NAMES[repeatMode],
                 Toast.LENGTH_SHORT).show();
         scheduleHide();
+    }
+
+    // ------------------------------------------------------------------
+    // Centre prev/next availability (vc24)
+    // ------------------------------------------------------------------
+
+    /** Mirrors playNext(): a next item exists when the queue has
+     *  more than one entry and shuffle can jump, the queue
+     *  continues, or Repeat All wraps to the first item. */
+    private boolean hasNextItem() {
+        int n = qPaths.size();
+        return n > 1 && (shuffle || qIndex + 1 < n
+                || repeatMode == REPEAT_ALL);
+    }
+
+    /** Mirrors playPrevious()'s queue moves (its restart-current
+     *  behaviour aside): a previous item exists via shuffle
+     *  history, an earlier queue entry, or a Repeat All wrap. */
+    private boolean hasPrevItem() {
+        int n = qPaths.size();
+        return n > 1 && ((shuffle && !playHistory.isEmpty())
+                || qIndex > 0 || repeatMode == REPEAT_ALL);
+    }
+
+    /**
+     * vc24: previous/next flank the centre play square only when
+     * the queue actually has that item — a single video shows
+     * just the square, as in the reference frame. The panel
+     * setting (Show previous/next buttons) still wins when off.
+     */
+    private void updatePrevNextVisibility() {
+        if (prevBtn == null || nextBtn == null) return;
+        boolean show = AppSettings.playerBool(this,
+                AppSettings.PS_SHOW_PREV_NEXT);
+        prevBtn.setVisibility(show && hasPrevItem()
+                ? View.VISIBLE : View.GONE);
+        nextBtn.setVisibility(show && hasNextItem()
+                ? View.VISIBLE : View.GONE);
+    }
+
+    /** The A-B pill's state colours (vc24): periwinkle while a
+     *  loop is set, soft white while only A is armed, dim when
+     *  off. */
+    private void updateAbPill() {
+        if (abPill == null) return;
+        int c = abB >= 0 ? 0xFFA9BCE8
+                : abA >= 0 ? 0xFFFFFFFF : 0xB3FFFFFF;
+        abPill.setTextColor(c);
+        Drawable d = abPill.getCompoundDrawablesRelative()[0];
+        if (d != null) d.setTint(c);
+        abPill.setContentDescription(abB >= 0 ? "A-B loop on"
+                : abA >= 0 ? "A-B loop: A set" : "A-B loop off");
     }
 
     private void updateRepeatButton() {
@@ -4112,10 +4192,12 @@ public class PlayerActivity extends Activity {
         scheduleHide();
     }
 
-    /** Shuffle button: the same queue shuffle as the menu item. */
+    /** Shuffle toggle: the same queue shuffle as the menu item. */
     private void toggleShuffle() {
         shuffle = !shuffle;
+        if (!shuffle) playHistory.clear();
         updateShuffleButton();
+        updatePrevNextVisibility();
         Toast.makeText(this, shuffle ? "Shuffle on" : "Shuffle off",
                 Toast.LENGTH_SHORT).show();
         scheduleHide();
@@ -5082,11 +5164,17 @@ public class PlayerActivity extends Activity {
         // Minimal UI on, these are the ONLY way to reach them.
         menu.getMenu().add(0, 18, 0, "Audio track…");
         menu.getMenu().add(0, 19, 0, "Subtitles…");
+        // vc24: the play queue's button left the top pill — its
+        // home is this menu now.
+        menu.getMenu().add(0, 21, 0, "Play queue");
         menu.getMenu().add(0, 20, 0, "Picture-in-picture");
         if (zoomScale > 1f) {
             menu.getMenu().add(0, 11, 0,
                     "Zoom (" + Math.round(zoomScale * 100f) + "%) — reset");
         }
+        // vc24: the zoom button left the bottom row — cycling
+        // the zoom steps lives here (reset stays item 11).
+        menu.getMenu().add(0, 22, 0, "Zoom");
         menu.getMenu().add(0, 12, 0, "Play in background (audio only)");
         menu.getMenu().add(0, 13, 0, "Player settings…");
         menu.getMenu().add(0, 14, 0, "Media info");
@@ -5102,6 +5190,10 @@ public class PlayerActivity extends Activity {
         // be re-parented into another activity's surface).
         menu.getMenu().add(0, 17, 0, vlcMode
                 ? "Picture-in-picture" : "Popup player");
+        // vc24: the vc20 right-edge chevron left the frame (it
+        // cluttered the clean look) — hiding the controls is
+        // this menu item now, same fadeOutControls() fade.
+        menu.getMenu().add(0, 23, 0, "Hide controls");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -5120,11 +5212,7 @@ public class PlayerActivity extends Activity {
                     cycleRepeat();
                     return true;
                 case 6:
-                    shuffle = !shuffle;
-                    if (!shuffle) playHistory.clear();
-                    Toast.makeText(this, "Shuffle " + (shuffle ? "on" : "off"),
-                            Toast.LENGTH_SHORT).show();
-                    scheduleHide();
+                    toggleShuffle();
                     return true;
                 case 7:
                     handleAbLoop();
@@ -5177,6 +5265,15 @@ public class PlayerActivity extends Activity {
                     return true;
                 case 20:
                     enterPip();
+                    return true;
+                case 21:
+                    showQueueDialog();
+                    return true;
+                case 22:
+                    cycleZoom();
+                    return true;
+                case 23:
+                    fadeOutControls();
                     return true;
                 default:
                     return false;
@@ -5235,7 +5332,7 @@ public class PlayerActivity extends Activity {
         savePosition();
         vlc.detachViews();
         vlcDetachedBg = true;
-        Toast.makeText(this, "Playing in background — reopen VYRON to watch",
+        Toast.makeText(this, "Playing in background — reopen YREX Player to watch",
                 Toast.LENGTH_LONG).show();
         moveTaskToBack(true);
     }
@@ -5390,6 +5487,7 @@ public class PlayerActivity extends Activity {
             abB = -1;
             Toast.makeText(this, "A-B loop off", Toast.LENGTH_SHORT).show();
         }
+        updateAbPill();
         scheduleHide();
     }
 
@@ -6450,6 +6548,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void seekToPos(int targetMs) {
+        if (progressAnim != null) progressAnim.cancel();
         if (vlcMode) {
             if (vlc != null) vlc.setTime(targetMs);
             return;
@@ -6530,8 +6629,10 @@ public class PlayerActivity extends Activity {
         // While long-press boosting, the effective speed is 2x; the button
         // keeps showing the user's chosen base speed.
         float s = boosting ? 2.0f : currentSpeed;
-        // Plain-text speed (3.4), like the reference layout: "1.0".
-        speedBtn.setText(trimSpeed(currentSpeed));
+        // Gauge icon (vc24): the chosen rate is the button's
+        // content description ("Speed 1.0×").
+        speedBtn.setContentDescription(
+                "Speed " + trimSpeed(currentSpeed) + "×");
         if (vlcMode) {
             if (vlc != null) vlc.setRate(s);
             return;

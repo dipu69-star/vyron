@@ -186,7 +186,7 @@ public final class ShareServer {
                 + "<meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,"
                 + " initial-scale=1\">"
-                + "<title>VYRON — shared videos</title>"
+                + "<title>YREX Player — shared videos</title>"
                 + "<style>"
                 + "body{font-family:sans-serif;background:#14141c;"
                 + "color:#eee;margin:0;padding:16px}"
@@ -199,7 +199,7 @@ public final class ShareServer {
                 + "a.video .m{color:#9aa;font-size:12px;margin-top:3px}"
                 + ".empty{color:#9aa}"
                 + "</style></head><body>");
-        sb.append("<h1>VYRON — shared videos</h1>");
+        sb.append("<h1>YREX Player — shared videos</h1>");
         sb.append("<p class=\"sub\">").append(entries.size())
                 .append(entries.size() == 1 ? " video" : " videos")
                 .append(" on this phone. Tap one to play it here.</p>");

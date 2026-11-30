@@ -271,7 +271,7 @@ public class ShareService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_menu_share)
-                .setContentTitle("VYRON is sharing videos over Wi-Fi")
+                .setContentTitle("YREX Player is sharing videos over Wi-Fi")
                 .setContentText(url != null ? url
                         : "Anyone on this Wi-Fi can watch")
                 .setContentIntent(PendingIntent.getActivity(

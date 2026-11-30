@@ -1,33 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Slim 2dp seek track: translucent white groove, accent progress
-     (the accent follows Settings → Accent color via ?attr/vyronAccent). -->
+<!-- Thick seek track (vc24, REX-style): a 10dp rounded bar —
+     translucent white groove, pale periwinkle played portion.
+     (Was the slim 2dp accent track before vc24.) -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@android:id/background"
-        android:height="2dp"
+        android:height="10dp"
         android:gravity="center_vertical">
         <shape android:shape="rectangle">
-            <corners android:radius="2dp" />
-            <solid android:color="#4DFFFFFF" />
+            <corners android:radius="5dp" />
+            <solid android:color="#59FFFFFF" />
         </shape>
     </item>
     <item
         android:id="@android:id/secondaryProgress"
-        android:height="2dp"
+        android:height="10dp"
         android:gravity="center_vertical">
         <shape android:shape="rectangle">
-            <corners android:radius="2dp" />
-            <solid android:color="#4DFFFFFF" />
+            <corners android:radius="5dp" />
+            <solid android:color="#59FFFFFF" />
         </shape>
     </item>
     <item
         android:id="@android:id/progress"
-        android:height="2dp"
+        android:height="10dp"
         android:gravity="center_vertical">
         <clip>
             <shape android:shape="rectangle">
-                <corners android:radius="2dp" />
-                <solid android:color="?attr/vyronAccent" />
+                <corners android:radius="5dp" />
+                <solid android:color="#A9BCE8" />
             </shape>
         </clip>
     </item>

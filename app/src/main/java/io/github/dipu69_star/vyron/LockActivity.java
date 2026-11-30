@@ -123,7 +123,7 @@ public class LockActivity extends Activity {
         if (biometricCancel != null) biometricCancel.cancel();
         biometricCancel = new CancellationSignal();
         BiometricPrompt prompt = new BiometricPrompt.Builder(this)
-                .setTitle("Unlock VYRON")
+                .setTitle("Unlock YREX Player")
                 .setSubtitle("Use your fingerprint or face, or enter the PIN")
                 .setNegativeButton("Use PIN", getMainExecutor(),
                         (dialog, which) -> { })

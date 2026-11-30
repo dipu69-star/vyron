@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive launcher icon (vc24, YREX rebrand): the logo
+     artwork already carries its own deep blue-violet
+     background, so the foreground is the artwork full-bleed
+     (at 86% on a canvas of the same sampled colour, keeping
+     the Y inside every mask's safe zone) over a matching
+     solid background. Pre-26 devices use the density PNGs. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

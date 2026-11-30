@@ -435,7 +435,7 @@ public class SettingsPages {
         pageBody.addView(thumbs);
         thumbs.addView(row(R.drawable.ic_tab_aesthetics,
                 "Thumbnail generation",
-                "Frame VYRON grabs itself when a video has no thumbnail",
+                "Frame YREX Player grabs itself when a video has no thumbnail",
                 AppSettings.THUMB_LABELS[
                         AppSettings.thumbPosition(activity)], null, false,
                 () -> choiceDialog("Thumbnail generation",
@@ -848,7 +848,7 @@ public class SettingsPages {
                         })));
         card.addView(divider());
         card.addView(row(R.drawable.ic_info, "Subtitle text encoding",
-                "For subtitle files VYRON reads itself; the VLC engine "
+                "For subtitle files YREX Player reads itself; the VLC engine "
                         + "detects encoding on its own",
                 AppSettings.SUB_ENCODING_LABELS[indexOf(
                         AppSettings.SUB_ENCODING_KEYS,
@@ -1026,7 +1026,7 @@ public class SettingsPages {
     private void buildAbout() {
         LinearLayout card = card();
         pageBody.addView(card);
-        card.addView(infoRow(R.drawable.ic_s_about, "App", "VYRON"));
+        card.addView(infoRow(R.drawable.ic_s_about, "App", "YREX Player"));
         card.addView(divider());
         card.addView(infoRow(R.drawable.ic_info, "Version",
                 host.appVersionName()));

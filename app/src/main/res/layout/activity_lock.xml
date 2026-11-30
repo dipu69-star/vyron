@@ -12,7 +12,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="VYRON is locked"
+        android:text="YREX Player is locked"
         android:textColor="?attr/vyronTextPrimary"
         android:textSize="22sp"
         android:textStyle="bold" />
