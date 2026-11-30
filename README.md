@@ -5,7 +5,7 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 2.0 (versionCode 4) — Phase 1 of the premium-player roadmap
+- **Version:** 2.1 (versionCode 5) — Phase 2 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
@@ -50,21 +50,59 @@ borderless edge-to-edge video, screen lock, Fit/Stretch/Crop aspect modes,
 embedded audio/subtitle track pickers, a sleep timer, picture-in-picture,
 and per-video resume.
 
+## What's in 2.1 (Phase 2)
+
+- **Shorts mode** — Home gains a Shorts section listing the library's
+  vertical (portrait) videos; it simply does not appear when there are
+  none. Shorts play in a dedicated full-screen vertical player: swipe up
+  for the next video, swipe down for the previous (with a slide
+  transition), tap to play/pause, autoplay on open and on every switch,
+  a bottom progress bar, and a right-side rail with Favorite (persisted),
+  Share, file Info and a speed cycler (0.25x–4x). Play counts, positions
+  and completions are recorded in the same `play_state` as the main
+  player, and finished shorts loop.
+- **File operations** — the long-press menu (Home sections, folder and
+  playlist lists) can now Rename and Delete real files, the
+  scoped-storage way: the change goes through MediaStore, and on
+  Android 10+ the system's own consent dialog appears for files the app
+  does not own, with the operation completing once approved. Database
+  rows follow the file (moved on rename, removed on delete). "Copy to
+  folder…" uses the system folder picker and copies the bytes into the
+  chosen folder, registering the copy with the media scanner when it
+  lands on primary storage.
+- **Library view options** — a control row on Home and in folder views:
+  Grid/List toggle (grid = 2 columns, big thumbnails with duration
+  badges) and sorting by Name / Date added / Size / Duration with an
+  ascending/descending toggle. Both choices persist and apply to All
+  Videos and to folder lists alike.
+- **Multi-select** — long-press an All Videos row (list or grid) to
+  enter selection mode: a top action bar with the selected count,
+  Playlist (add all selected), Delete (same consent flow, per file),
+  Cancel, and More (the full video menu when exactly one is selected).
+  Taps toggle selection; Back exits.
+- **Watched state** — never-played videos carry a small NEW badge on
+  their thumbnail (list and grid), and the long-press menu can Mark as
+  watched / Mark as unwatched.
+- **Accent color** — Settings → Accent color offers Purple, Blue or
+  Cyan and genuinely re-tints the player seek-bar progress, the
+  selected bottom-nav tab, primary buttons and the progress/favorite
+  accents across the library; persisted and applied app-wide.
+
 ## Phase status (honest)
 
-Phase 1 above is complete and shipped in 2.0. Planned for later phases of
-the premium spec, **not** in this build yet: Shorts mode, file-manager
-operations (rename/delete/copy/move), external subtitle files and subtitle
-styling, SMB/WebDAV/FTP and Jellyfin browsing, background/mini player,
-local web share, app lock, and per-video speed/track/aspect memory. Nothing
-in the app pretends these exist — there are no placeholder buttons.
+Phases 1 and 2 above are complete and shipped in 2.0 / 2.1. Planned for
+later phases of the premium spec, **not** in this build yet: external
+subtitle files and subtitle styling, SMB/WebDAV/FTP and Jellyfin
+browsing, background/mini player, local web share, app lock, bottom-tab
+customisation, and per-video speed/track/aspect memory. Nothing in the
+app pretends these exist — there are no placeholder buttons.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks). 2.0 installs as
-an update over 1.x — same package, same signing key, your resume positions
-are migrated.
+sources" for your browser/file manager when Android asks). 2.1 installs as
+an update over 1.x / 2.0 — same package, same signing key, your resume
+positions are migrated.
 
 ## How to build
 
@@ -102,8 +140,12 @@ app/src/main/java/io/github/dipu69_star/vyron/
     AppSettings.java     SharedPreferences-backed app settings
     PlayerActivity.java  Full-screen player: queue, gestures, repeat/
                          shuffle, A-B loop, tracks, PiP, sleep timer
+    ShortsActivity.java  Shorts feed: vertical playback, swipe navigation,
+                         favorite/share/info/speed rail
+    ScopedOps.java       Android 10+ MediaStore consent (rename/delete)
     AspectVideoView.java VideoView subclass enabling the Stretch aspect mode
     VideoAdapter.java    Plain video-row adapter (folders, playlists)
+    GridAdapter.java     Grid-cell adapter (Home/folder grid views)
     SectionAdapter.java  Home list adapter (section headers + video rows)
     Thumbs.java          Shared async thumbnail loading
     VideoItem.java       Video model + duration/size formatting
