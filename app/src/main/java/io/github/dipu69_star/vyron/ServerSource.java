@@ -37,6 +37,44 @@ public final class ServerSource {
         return "ftp://" + server.host + ":" + server.effectivePort() + path;
     }
 
+    // ------------------------------------------------------------------
+    // Jellyfin (2.5)
+    // ------------------------------------------------------------------
+
+    /**
+     * The Jellyfin base URL for a server row: scheme://host:port plus
+     * the optional path prefix from the Base path field ("/" = none).
+     */
+    public static String jellyfinBaseUrl(VyronDb.Server server) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(server.scheme()).append("://").append(server.host);
+        int port = server.effectivePort();
+        boolean defaultPort = ("http".equals(server.scheme()) && port == 80)
+                || ("https".equals(server.scheme()) && port == 443);
+        if (port > 0 && !defaultPort) sb.append(':').append(port);
+        String base = normalizeBase(server.basePath);
+        if (!"/".equals(base)) sb.append(base);
+        return sb.toString();
+    }
+
+    /** A Jellyfin client for a server row, seeded with the cached
+     *  sign-in (token + user id) when there is one. */
+    public static JellyfinClient jellyfin(VyronDb.Server server,
+                                          String deviceId) {
+        return new JellyfinClient(jellyfinBaseUrl(server),
+                server.username, server.password, deviceId,
+                server.token, server.remoteUserId);
+    }
+
+    /**
+     * The database key for a Jellyfin item: stable per server + item,
+     * and (unlike the stream URL) free of the access token.
+     */
+    public static String jellyfinPlayKey(VyronDb.Server server,
+                                         String itemId) {
+        return "jellyfin://" + server.id + "/" + itemId;
+    }
+
     /** Normalizes a stored base path: leading slash, no trailing slash
      *  (except the root itself). */
     public static String normalizeBase(String basePath) {
