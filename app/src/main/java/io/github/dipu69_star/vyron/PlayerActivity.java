@@ -77,6 +77,10 @@ public class PlayerActivity extends Activity {
     public static final String EXTRA_TITLES = "video_titles";
     public static final String EXTRA_IDS = "video_ids";
     public static final String EXTRA_INDEX = "video_index";
+    /** One-shot start position (ms) that overrides the saved resume
+     *  position — used when reclaiming playback from the background
+     *  service (2.4). -1/absent = use the saved position. */
+    public static final String EXTRA_START_POS = "video_start_pos";
 
     private static final float[] SPEEDS =
             {0.25f, 0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f, 4.0f};
@@ -171,6 +175,8 @@ public class PlayerActivity extends Activity {
     private String currentPath;
     private long currentMediaId = -1;
     private float currentSpeed = 1.0f;
+    /** Reclaim position from the background service (2.4); -1 = none. */
+    private long startPosOverride = -1;
     private int seekSecondsSetting = 10;
     private int repeatMode = REPEAT_OFF;
     private boolean shuffle = false;
@@ -431,9 +437,18 @@ public class PlayerActivity extends Activity {
                 timeTotal.setText(VideoItem.formatDuration(dur));
             }
             // Resume where the user left off (database first, then the
-            // pre-2.0 SharedPreferences store as a fallback).
-            long saved = savedPositionMs();
-            if (saved > 5000 && dur > 0 && saved < dur - 5000) {
+            // pre-2.0 SharedPreferences store as a fallback). A reclaim
+            // from the background service (2.4) overrides both, once.
+            long saved;
+            boolean fromService = startPosOverride >= 0;
+            if (fromService) {
+                saved = startPosOverride;
+                startPosOverride = -1;
+            } else {
+                saved = savedPositionMs();
+            }
+            if (dur > 0 && saved > (fromService ? 0 : 5000)
+                    && saved < dur - (fromService ? 1000 : 5000)) {
                 videoView.seekTo((int) saved);
             }
             applySpeed();
@@ -485,6 +500,7 @@ public class PlayerActivity extends Activity {
         }
         qIndex = getIntent().getIntExtra(EXTRA_INDEX, 0);
         if (qIndex < 0 || qIndex >= qPaths.size()) qIndex = 0;
+        startPosOverride = getIntent().getLongExtra(EXTRA_START_POS, -1);
     }
 
     /** Loads queue item {@code index} and starts it. */
@@ -1467,8 +1483,13 @@ public class PlayerActivity extends Activity {
             pendingSubUri = st.subUri;
             aspectMode = st.aspect >= 0 && st.aspect < ASPECT_NAMES.length
                     ? st.aspect : ASPECT_FIT;
+            // Per-video speed memory (2.4): this video's own speed wins;
+            // unset falls back to the global default.
+            currentSpeed = st.speed > 0
+                    ? st.speed : AppSettings.defaultSpeed(this);
         } else {
             aspectMode = ASPECT_FIT;
+            currentSpeed = AppSettings.defaultSpeed(this);
         }
         resetZoom();
         cachedFrameMs = 0;
@@ -1755,6 +1776,7 @@ public class PlayerActivity extends Activity {
             menu.getMenu().add(0, 11, 0,
                     "Zoom (" + Math.round(zoomScale * 100f) + "%) — reset");
         }
+        menu.getMenu().add(0, 12, 0, "Play in background (audio only)");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -1803,6 +1825,9 @@ public class PlayerActivity extends Activity {
                     Toast.makeText(this, "Zoom reset", Toast.LENGTH_SHORT).show();
                     scheduleHide();
                     return true;
+                case 12:
+                    playInBackground();
+                    return true;
                 default:
                     return false;
             }
@@ -1815,6 +1840,38 @@ public class PlayerActivity extends Activity {
         if (abA < 0) return "A-B loop: set A";
         if (abB < 0) return "A-B loop: set B";
         return "A-B loop: clear";
+    }
+
+    private static final int REQ_NOTIF_PERMISSION = 7302;
+
+    /**
+     * Hands playback to the background service (2.4): the position is
+     * captured, this player pauses and finishes, and the service keeps
+     * the audio going with notification controls. Background playback
+     * is audio-only; reopening the video (mini player / notification)
+     * reclaims it here at the same position.
+     */
+    private void playInBackground() {
+        if (!prepared || currentPath == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(android.Manifest.permission
+                        .POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            // Asked once, but the handoff proceeds either way: without
+            // it Android just hides the notification; the in-app mini
+            // player still controls playback.
+            requestPermissions(new String[]{android.Manifest.permission
+                    .POST_NOTIFICATIONS}, REQ_NOTIF_PERMISSION);
+        }
+        int pos = videoView.getCurrentPosition();
+        savePosition();
+        videoView.pause();
+        PlaybackService.start(this, qPaths, qUris, qTitles, qIds,
+                qIndex, pos, currentSpeed);
+        Toast.makeText(this, "Playing in background — controls are in "
+                        + "the mini player and the notification",
+                Toast.LENGTH_LONG).show();
+        finish();
     }
 
     /** Cycles the A-B loop state: set A → set B → clear. */
@@ -1881,8 +1938,7 @@ public class PlayerActivity extends Activity {
                 .setTitle("Playback speed")
                 .setSingleChoiceItems(labels, speedIndexOf(currentSpeed),
                         (dialog, which) -> {
-                            currentSpeed = SPEEDS[which];
-                            applySpeed();
+                            changeSpeed(SPEEDS[which]);
                             dialog.dismiss();
                         })
                 .setNegativeButton("Cancel", null)
@@ -1955,9 +2011,17 @@ public class PlayerActivity extends Activity {
 
     private void cycleSpeed() {
         int next = (speedIndexOf(currentSpeed) + 1) % SPEEDS.length;
-        currentSpeed = SPEEDS[next];
-        applySpeed();
+        changeSpeed(SPEEDS[next]);
         scheduleHide();
+    }
+
+    /** Sets the user's chosen speed and remembers it for this video (2.4). */
+    private void changeSpeed(float speed) {
+        currentSpeed = speed;
+        applySpeed();
+        if (currentPath != null) {
+            db.setSpeed(currentPath, speed);
+        }
     }
 
     private void applySpeed() {
