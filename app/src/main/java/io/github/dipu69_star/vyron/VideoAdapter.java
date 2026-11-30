@@ -1,13 +1,6 @@
 package io.github.dipu69_star.vyron;
 
-import android.content.ContentResolver;
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.os.Build;
-import android.provider.MediaStore;
-import android.util.LruCache;
-import android.util.Size;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,26 +10,26 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
 
-/** List adapter for the video library, with async thumbnails and search filtering. */
+/**
+ * List adapter for video rows (thumbnail, title, meta line, watched-progress
+ * bar, favorite star). Used by the folder view, playlist view and anywhere a
+ * plain video list is needed. Progress/favorite state comes from VyronDb via
+ * {@link #setStates(Map)}.
+ */
 public class VideoAdapter extends BaseAdapter {
 
-    public static final String PREFS_POSITIONS = "positions";
-
-    private final Context context;
     private final LayoutInflater inflater;
     private final List<VideoItem> all = new ArrayList<>();
     private final List<VideoItem> shown = new ArrayList<>();
-    private final LruCache<Long, Bitmap> thumbCache = new LruCache<>(96);
-    private final ExecutorService thumbPool = Executors.newFixedThreadPool(3);
+    private Map<String, VyronDb.State> states = new HashMap<>();
     private String query = "";
 
     public VideoAdapter(Context context) {
-        this.context = context;
         this.inflater = LayoutInflater.from(context);
     }
 
@@ -44,6 +37,16 @@ public class VideoAdapter extends BaseAdapter {
         all.clear();
         all.addAll(videos);
         applyFilter();
+    }
+
+    /** The unfiltered list backing this adapter. */
+    public List<VideoItem> videos() {
+        return all;
+    }
+
+    public void setStates(Map<String, VyronDb.State> newStates) {
+        states = newStates != null ? newStates : new HashMap<>();
+        notifyDataSetChanged();
     }
 
     public void filter(String q) {
@@ -89,6 +92,7 @@ public class VideoAdapter extends BaseAdapter {
         ImageView thumb;
         TextView title;
         TextView meta;
+        TextView favStar;
         ProgressBar progress;
     }
 
@@ -101,6 +105,7 @@ public class VideoAdapter extends BaseAdapter {
             h.thumb = convertView.findViewById(R.id.thumb);
             h.title = convertView.findViewById(R.id.title);
             h.meta = convertView.findViewById(R.id.meta);
+            h.favStar = convertView.findViewById(R.id.fav_star);
             h.progress = convertView.findViewById(R.id.row_progress);
             convertView.setTag(h);
         } else {
@@ -119,52 +124,20 @@ public class VideoAdapter extends BaseAdapter {
         }
         h.meta.setText(meta.toString());
 
-        // Watched-progress bar from saved positions.
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_POSITIONS, Context.MODE_PRIVATE);
-        long pos = prefs.getLong(String.valueOf(v.id), 0);
-        if (pos > 5000 && v.durationMs > 0 && pos < v.durationMs - 5000) {
+        VyronDb.State st = states.get(v.key());
+        h.favStar.setVisibility(st != null && st.favorite ? View.VISIBLE : View.GONE);
+
+        // Watched-progress bar from the database state.
+        long pos = st != null ? st.position : 0;
+        long dur = st != null && st.duration > 0 ? st.duration : v.durationMs;
+        if (st != null && !st.completed && pos > 5000 && dur > 0 && pos < dur - 5000) {
             h.progress.setVisibility(View.VISIBLE);
-            h.progress.setProgress((int) (pos * 1000 / v.durationMs));
+            h.progress.setProgress((int) (pos * 1000 / dur));
         } else {
             h.progress.setVisibility(View.GONE);
         }
 
-        // Thumbnail, loaded off the UI thread.
-        h.thumb.setTag(v.id);
-        Bitmap cached = thumbCache.get(v.id);
-        if (cached != null) {
-            h.thumb.setImageBitmap(cached);
-        } else {
-            h.thumb.setImageBitmap(null);
-            final ImageView target = h.thumb;
-            thumbPool.execute(() -> {
-                Bitmap bmp = loadThumb(v);
-                if (bmp != null) {
-                    thumbCache.put(v.id, bmp);
-                    target.post(() -> {
-                        Object tag = target.getTag();
-                        if (tag instanceof Long && (Long) tag == v.id) {
-                            target.setImageBitmap(bmp);
-                        }
-                    });
-                }
-            });
-        }
+        Thumbs.bind(h.thumb, v);
         return convertView;
-    }
-
-    private Bitmap loadThumb(VideoItem v) {
-        try {
-            ContentResolver cr = context.getContentResolver();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                return cr.loadThumbnail(v.uri, new Size(320, 180), null);
-            }
-            @SuppressWarnings("deprecation")
-            Bitmap bmp = MediaStore.Video.Thumbnails.getThumbnail(
-                    cr, v.id, MediaStore.Video.Thumbnails.MINI_KIND, null);
-            return bmp;
-        } catch (Exception e) {
-            return null;
-        }
     }
 }

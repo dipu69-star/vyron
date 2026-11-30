@@ -5,57 +5,66 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 1.2 (versionCode 3)
+- **Version:** 2.0 (versionCode 4) — Phase 1 of the premium-player roadmap
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
 
-## Features
+## What's in 2.0 (Phase 1)
 
-- **Full device library** — every video from MediaStore, newest first, in a
-  clean flat list: rounded-corner thumbnail, title, and one meta line
-  (duration • size • resolution) with a hairline divider between rows.
-- **Live search** — filter the library by title as you type.
-- **Resume playback** — partially watched videos show a slim progress bar in
-  the list and continue where you left off (positions are stored on-device in
-  SharedPreferences and cleared when a video finishes).
-- **Auto-rotate, MX-style** — the player follows the video's own shape: a
-  landscape video rotates playback to landscape (and follows the sensor
-  between the two landscape directions), a portrait video stays portrait.
-  The rotate control cycles Auto → Lock landscape → Lock portrait.
-- **Custom player controls** — auto-hiding overlay with play/pause (bottom row
-  and a big centre button), slim seek bar with current/total time, −10s / +10s
-  skip, playback speed (0.5× / 1× / 1.25× / 1.5× / 2×), video title and back
-  button; immersive full-screen, screen stays on while playing. The video
-  area is borderless edge-to-edge black; the top and bottom controls float
-  over soft black gradients instead of solid bars.
-- **Sleep timer** — from the player's ⋮ menu: Off / 10 / 20 / 30 / 60 minutes;
-  when it fires, playback pauses and the player closes.
-- **MX Player-style touch gestures** — vertical swipe on the left half of the
-  video adjusts window brightness, vertical swipe on the right half adjusts
-  volume, both with a pill indicator (icon, vertical level bar, percentage);
-  horizontal swipe seeks, showing the target time and +/− delta. A plain tap
-  still toggles the controls.
-- **Screen lock** — lock button hides every control; only a small lock icon
-  appears on tap until you unlock, so stray touches can't disturb playback.
-- **Aspect ratio modes** — Fit / Stretch / Crop cycle, using the real video
-  dimensions (Crop scales the surface past the screen edges, Stretch uses a
-  VideoView subclass that can ignore the source aspect ratio).
-- **Audio & subtitle track pickers** — lists the file's embedded audio and
-  timed-text tracks via `MediaPlayer.getTrackInfo()` and switches with
-  `selectTrack()`; subtitles can be turned off. (External subtitle files are
-  not loaded.)
-- **Picture-in-picture** — PiP button (Android 8+) keeps the video playing in
-  a floating window; playback is not paused when entering PiP.
-- **Runtime permission** — asks for video access on first launch
-  (`READ_MEDIA_VIDEO` on Android 13+, `READ_EXTERNAL_STORAGE` up to
-  Android 12L) with a friendly grant screen if denied.
-- Dark teal MX Player-style interface and the neon play-button launcher icon.
+- **Five-tab library** — a bottom navigation bar switches between Home,
+  Folders, Playlists, Network and Settings in one activity.
+- **Home sections** — Continue Watching (started but unfinished, most recent
+  first, with progress bars), Recently Added, Most Played, Favorites and the
+  full All Videos list. Search at the top filters All Videos. Long-press any
+  video for Play, Add to playlist…, Favorite, Share and File info.
+- **Folders tab** — every video grouped by its containing folder (name, video
+  count, total size); opening a folder plays with that folder as the queue.
+- **Playlists tab** — a built-in Favorites list plus user playlists stored in
+  SQLite: create, rename, delete (with confirmation), open, remove items,
+  Play all, and an "Add videos" multi-select picker over the whole library.
+- **Network tab** — play a direct http/https video URL in the same player,
+  with a tappable stream history (long-press to remove an entry).
+- **Settings tab (all functional, all persisted)** — Dark/Light theme that
+  really re-themes the library screens, default playback speed, seek
+  duration (5/10/15/30 s), auto-play next on/off, resume mode, clear
+  playback history (favorites are kept), and About.
+- **SQLite data layer** (`vyron.db`) — per-video position, duration, play
+  count, last-played, favorite and completed flags, plus playlists and URL
+  history. Resume positions saved by 1.x are migrated automatically on
+  first run.
+- **Queue playback** — the player receives the list you came from (Home
+  section, folder, playlist) and adds Previous/Next buttons, repeat
+  (off/one/all) and shuffle in the ⋮ menu, and auto-advance on completion
+  honouring repeat and the auto-play-next setting.
+- **More player controls** — double-tap the left/right third of the video
+  to seek by the configured duration (centre double-tap = play/pause),
+  long-press the video for a temporary 2x speed boost, an A-B loop
+  (set A / set B / clear) in the ⋮ menu, a Favorite toggle in the ⋮ menu,
+  and playback speeds from 0.25x to 4x.
+
+Everything from 1.2 is still there: MX-style gestures (left-half brightness,
+right-half volume, horizontal seek, all with pill indicators), auto-rotate
+following the video's shape with Auto / Lock-landscape / Lock-portrait,
+borderless edge-to-edge video, screen lock, Fit/Stretch/Crop aspect modes,
+embedded audio/subtitle track pickers, a sleep timer, picture-in-picture,
+and per-video resume.
+
+## Phase status (honest)
+
+Phase 1 above is complete and shipped in 2.0. Planned for later phases of
+the premium spec, **not** in this build yet: Shorts mode, file-manager
+operations (rename/delete/copy/move), external subtitle files and subtitle
+styling, SMB/WebDAV/FTP and Jellyfin browsing, background/mini player,
+local web share, app lock, and per-video speed/track/aspect memory. Nothing
+in the app pretends these exist — there are no placeholder buttons.
 
 ## Download
 
 Install `Vyron.apk` on any Android 7.0+ phone (enable "Install from unknown
-sources" for your browser/file manager when Android asks).
+sources" for your browser/file manager when Android asks). 2.0 installs as
+an update over 1.x — same package, same signing key, your resume positions
+are migrated.
 
 ## How to build
 
@@ -87,10 +96,16 @@ Notes:
 
 ```
 app/src/main/java/io/github/dipu69_star/vyron/
-    MainActivity.java    Library screen: permission flow, MediaStore query, search
-    VideoAdapter.java    List adapter: thumbnails, metadata, watched-progress bars
-    PlayerActivity.java  Full-screen player: gestures, lock, aspect, tracks, PiP
+    MainActivity.java    Five-tab library: Home sections, Folders,
+                         Playlists, Network (URL), Settings
+    VyronDb.java         SQLite layer: play_state, playlists, URL history
+    AppSettings.java     SharedPreferences-backed app settings
+    PlayerActivity.java  Full-screen player: queue, gestures, repeat/
+                         shuffle, A-B loop, tracks, PiP, sleep timer
     AspectVideoView.java VideoView subclass enabling the Stretch aspect mode
+    VideoAdapter.java    Plain video-row adapter (folders, playlists)
+    SectionAdapter.java  Home list adapter (section headers + video rows)
+    Thumbs.java          Shared async thumbnail loading
     VideoItem.java       Video model + duration/size formatting
-app/src/main/res/        Layouts, dark theme, launcher icons (5 densities)
+app/src/main/res/        Layouts, dark + light themes, launcher icons
 ```
