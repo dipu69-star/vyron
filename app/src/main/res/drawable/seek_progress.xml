@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Slim 3dp seek track: translucent white groove, teal progress. -->
+<!-- Slim 3dp seek track: translucent white groove, accent progress
+     (the accent follows Settings → Accent color via ?attr/vyronAccent). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:id="@android:id/background"
@@ -26,7 +27,7 @@
         <clip>
             <shape android:shape="rectangle">
                 <corners android:radius="2dp" />
-                <solid android:color="@color/accent_teal" />
+                <solid android:color="?attr/vyronAccent" />
             </shape>
         </clip>
     </item>
