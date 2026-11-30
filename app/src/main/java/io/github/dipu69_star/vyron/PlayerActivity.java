@@ -205,14 +205,16 @@ public class PlayerActivity extends Activity {
     private final List<View> minimalHiddenViews = new ArrayList<>();
 
     // Flat redesign (3.4): the title is a plain TextView now (no
-    // pill), the centre cluster has no glow halo — centreGlow stays
-    // declared but is never assigned, so startGlow/stopGlow no-op.
+    // pill); the centre cluster sits inside a glass pill and has
+    // no glow halo — centreGlow stays declared but is never
+    // assigned, so startGlow/stopGlow no-op.
     private View centreGlow;
     private ImageButton repeatBtn;
     private TextView decoderBtn;
     private ImageButton shuffleBtn;
-    private View topBar;
-    private View bottomBlock;
+    /** Centre transport pill (3.4): the glass container of the
+     *  prev / play / next cluster. */
+    private View centrePill;
     /** Set once the preferred-language pass ran for this VLC item. */
     private boolean vlcLangApplied;
     /** Pulse animating the centre glow; runs only while visible. */
@@ -334,7 +336,12 @@ public class PlayerActivity extends Activity {
     private long lastTapTimeMs = 0;
     private Runnable singleTapRunnable;
 
-    private int aspectMode = ASPECT_FIT;
+    // Factory default is Crop (fill the screen, centre-crop the
+    // overflow): a video the user never explicitly set an aspect
+    // for must not open pillarboxed (3.4). restorePerVideoMemory
+    // re-derives this on every load; only an aspect the user
+    // actually picked (stored via cycleAspect) overrides it.
+    private int aspectMode = ASPECT_CROP;
     private int videoWidth = 0;
     private int videoHeight = 0;
     private boolean prepared = false;
@@ -602,8 +609,7 @@ public class PlayerActivity extends Activity {
         seekFx = findViewById(R.id.seek_fx);
         decoderBtn = findViewById(R.id.btn_decoder);
         shuffleBtn = findViewById(R.id.btn_shuffle);
-        topBar = findViewById(R.id.top_bar);
-        bottomBlock = findViewById(R.id.bottom_block);
+        centrePill = findViewById(R.id.centre_pill);
         repeatBtn = findViewById(R.id.btn_repeat);
 
         scaleDetector = new ScaleGestureDetector(this,
@@ -3044,6 +3050,16 @@ public class PlayerActivity extends Activity {
         pendingSubTrack = -2;
         pendingSubUri = null;
         VyronDb.State st = db.getState(currentPath);
+        // Aspect default (3.4): Crop — the video fills the screen.
+        // The database stores -1 for aspect until the user actually
+        // taps the Aspect button (cycleAspect is the only writer),
+        // so a stored value is always an explicit choice and wins;
+        // anything else — no state row, unset aspect, or Remember
+        // selections off — starts at the Crop default. (Before this,
+        // the fallback was Fit, so every already-played video whose
+        // aspect was never explicitly chosen opened pillarboxed;
+        // those all carry -1 and now open in Crop too.)
+        aspectMode = ASPECT_CROP;
         if (st != null) {
             // Remember selections (3.4) is the master switch for the
             // per-file track/aspect memory: off, every video starts
@@ -3052,15 +3068,15 @@ public class PlayerActivity extends Activity {
                 pendingAudioTrack = st.audioTrack;
                 pendingSubTrack = st.subTrack;
                 pendingSubUri = st.subUri;
-                aspectMode = st.aspect >= 0 && st.aspect < ASPECT_NAMES.length
-                        ? st.aspect : ASPECT_FIT;
+                if (st.aspect >= 0 && st.aspect < ASPECT_NAMES.length) {
+                    aspectMode = st.aspect;
+                }
             }
             // Per-video speed memory (2.4): this video's own speed wins;
             // unset falls back to the global default.
             currentSpeed = st.speed > 0
                     ? st.speed : AppSettings.defaultSpeed(this);
         } else {
-            aspectMode = ASPECT_FIT;
             currentSpeed = AppSettings.defaultSpeed(this);
         }
         resetZoom();
@@ -3778,16 +3794,19 @@ public class PlayerActivity extends Activity {
                 AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
         applyMinimalUi();
 
-        // Flat layout (3.4): the main controls wear no backgrounds
-        // of their own — the XML gives them the borderless ripple,
-        // and a very subtle scrim sits behind the top and bottom
-        // rows so white glyphs stay readable on bright video. The
-        // scrim is a flat colour, not glass; the Glass intensity
-        // setting still drives the in-player sheet and the
-        // glass-seekbar option below.
-        int scrim = light ? 0x33FFFFFF : 0x26000000;
-        if (topBar != null) topBar.setBackgroundColor(scrim);
-        if (bottomBlock != null) bottomBlock.setBackgroundColor(scrim);
+        // Flat layout (3.4): the top and bottom controls wear no
+        // backgrounds at all — no scrim bands; they float directly
+        // over the video and the text carries a drop shadow for
+        // legibility (XML shadow attributes). The one piece of
+        // glass on the main screen is the centre transport pill:
+        // its fill/stroke follow the Glass intensity setting, like
+        // the sheet and the glass-seekbar option below.
+        if (centrePill != null) {
+            centrePill.setBackgroundResource(light
+                    ? R.drawable.centre_pill_bg_light
+                    : R.drawable.centre_pill_bg);
+            applyGlass(centrePill, light);
+        }
 
         if (AppSettings.playerBool(this, AppSettings.PS_GLASS_SEEKBAR)) {
             seekRow.setBackgroundResource(light
@@ -3827,7 +3846,7 @@ public class PlayerActivity extends Activity {
                 R.id.btn_subs, R.id.btn_more, R.id.btn_lock,
                 R.id.btn_aspect, R.id.btn_zoom, R.id.btn_rotate,
                 R.id.btn_background, R.id.btn_prev, R.id.btn_next,
-                R.id.btn_play_center, R.id.btn_unlock};
+                R.id.btn_unlock};
         for (int id : tintIds) {
             View b = findViewById(id);
             if (b instanceof ImageButton) {
@@ -3835,6 +3854,12 @@ public class PlayerActivity extends Activity {
             }
         }
         unlockBtn.setImageTintList(tintList);
+        // The pill's play/pause button is the signature accent
+        // (3.4): it always wears the accent colour in force, in
+        // both skins and regardless of "match theme" — prev/next
+        // beside it keep the shared tint above.
+        playCenterBtn.setImageTintList(
+                ColorStateList.valueOf(accentColorValue()));
 
         int ink = light ? 0xFF14282C : 0xFFFFFFFF;
         playerTitle.setTextColor(ink);

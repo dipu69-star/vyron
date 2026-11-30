@@ -854,12 +854,27 @@ public class MainActivity extends Activity {
 
     /** A copy of {@code src} ordered by the persisted sort setting (2.1). */
     private List<VideoItem> sortedCopy(List<VideoItem> src) {
+        return sortedCopy(src, AppSettings.sortField(this),
+                AppSettings.sortAscending(this));
+    }
+
+    /** A copy of {@code src} ordered by the folder view's own sort
+     *  setting (3.4: Name ascending by default, so a series folder
+     *  opens lined up episode by episode). */
+    private List<VideoItem> sortedCopyFolder(List<VideoItem> src) {
+        return sortedCopy(src, AppSettings.folderSortField(this),
+                AppSettings.folderSortAscending(this));
+    }
+
+    private List<VideoItem> sortedCopy(List<VideoItem> src,
+                                       int field, boolean ascending) {
         List<VideoItem> out = new ArrayList<>(src);
         Comparator<VideoItem> cmp;
-        switch (AppSettings.sortField(this)) {
+        switch (field) {
             case AppSettings.SORT_NAME:
-                cmp = Comparator.comparing(
-                        (VideoItem v) -> v.title == null ? "" : v.title.toLowerCase(Locale.US));
+                // Natural order (3.4): embedded numbers compare by
+                // value, so E2 sorts before E10.
+                cmp = (a, b) -> NaturalSort.compare(a.title, b.title);
                 break;
             case AppSettings.SORT_SIZE:
                 cmp = Comparator.comparingLong((VideoItem v) -> v.sizeBytes);
@@ -873,8 +888,8 @@ public class MainActivity extends Activity {
                 break;
         }
         cmp = cmp.thenComparing(
-                (VideoItem v) -> v.title == null ? "" : v.title.toLowerCase(Locale.US));
-        if (!AppSettings.sortAscending(this)) cmp = cmp.reversed();
+                (VideoItem a, VideoItem b) -> NaturalSort.compare(a.title, b.title));
+        if (!ascending) cmp = cmp.reversed();
         out.sort(cmp);
         return out;
     }
@@ -1004,7 +1019,11 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------
     // Library view options (2.1): sort / direction / grid-list controls.
-    // One persisted setting drives the Home row and the folder row alike.
+    // Home and the folder view have separate sort settings (3.4):
+    // Home keeps its persisted choice (Date descending by default),
+    // while the folder view defaults to Name ascending so series
+    // folders open in episode order. The grid/list toggle stays
+    // shared — it is one view mode, not an ordering.
     // ------------------------------------------------------------------
 
     private void setupViewControls() {
@@ -1016,20 +1035,22 @@ public class MainActivity extends Activity {
         btnOrderF = findViewById(R.id.btn_order_f);
         btnViewF = findViewById(R.id.btn_view_f);
 
-        View.OnClickListener sortClick = v -> showSortDialog();
-        View.OnClickListener orderClick = v -> {
+        btnSort.setOnClickListener(v -> showSortDialog(false));
+        btnSortF.setOnClickListener(v -> showSortDialog(true));
+        btnOrder.setOnClickListener(v -> {
             AppSettings.setSortAscending(this, !AppSettings.sortAscending(this));
             refreshLibraryViews();
-        };
+        });
+        btnOrderF.setOnClickListener(v -> {
+            AppSettings.setFolderSortAscending(this,
+                    !AppSettings.folderSortAscending(this));
+            refreshLibraryViews();
+        });
         View.OnClickListener viewClick = v -> {
             if (selecting) exitSelection();
             AppSettings.setGridView(this, !AppSettings.isGridView(this));
             refreshLibraryViews();
         };
-        btnSort.setOnClickListener(sortClick);
-        btnSortF.setOnClickListener(sortClick);
-        btnOrder.setOnClickListener(orderClick);
-        btnOrderF.setOnClickListener(orderClick);
         btnView.setOnClickListener(viewClick);
         btnViewF.setOnClickListener(viewClick);
         updateViewControlLabels();
@@ -1037,23 +1058,30 @@ public class MainActivity extends Activity {
 
     private void updateViewControlLabels() {
         if (btnSort == null) return;
-        String sortText = "Sort: " + AppSettings.SORT_LABELS[AppSettings.sortField(this)];
-        String orderText = AppSettings.sortAscending(this) ? "↑ Asc" : "↓ Desc";
+        btnSort.setText("Sort: "
+                + AppSettings.SORT_LABELS[AppSettings.sortField(this)]);
+        btnOrder.setText(AppSettings.sortAscending(this) ? "↑ Asc" : "↓ Desc");
+        btnSortF.setText("Sort: "
+                + AppSettings.SORT_LABELS[AppSettings.folderSortField(this)]);
+        btnOrderF.setText(AppSettings.folderSortAscending(this)
+                ? "↑ Asc" : "↓ Desc");
         String viewText = AppSettings.isGridView(this) ? "List view" : "Grid view";
-        btnSort.setText(sortText);
-        btnSortF.setText(sortText);
-        btnOrder.setText(orderText);
-        btnOrderF.setText(orderText);
         btnView.setText(viewText);
         btnViewF.setText(viewText);
     }
 
-    private void showSortDialog() {
+    private void showSortDialog(boolean folder) {
         new AlertDialog.Builder(this)
                 .setTitle("Sort by")
                 .setSingleChoiceItems(AppSettings.SORT_LABELS,
-                        AppSettings.sortField(this), (dialog, which) -> {
-                            AppSettings.setSortField(this, which);
+                        folder ? AppSettings.folderSortField(this)
+                                : AppSettings.sortField(this),
+                        (dialog, which) -> {
+                            if (folder) {
+                                AppSettings.setFolderSortField(this, which);
+                            } else {
+                                AppSettings.setSortField(this, which);
+                            }
                             dialog.dismiss();
                             refreshLibraryViews();
                         })
@@ -1724,8 +1752,14 @@ public class MainActivity extends Activity {
         }
         folderPaths.clear();
         folderPaths.addAll(folderMap.keySet());
-        folderPaths.sort(Comparator.comparing(
-                (String p) -> folderDisplayName(p).toLowerCase(Locale.US)));
+        // Natural order (3.4): "Season 2" before "Season 10".
+        // Same-named folders in different parents tie-break by
+        // their full path so the order is deterministic.
+        folderPaths.sort((a, b) -> {
+            int c = NaturalSort.compare(
+                    folderDisplayName(a), folderDisplayName(b));
+            return c != 0 ? c : NaturalSort.compare(a, b);
+        });
         folderAdapter.notifyDataSetChanged();
         refreshCollectionCounts();
     }
@@ -1800,15 +1834,16 @@ public class MainActivity extends Activity {
                         + VideoItem.formatSize(reclaimable) + " reclaimable");
     }
 
-    /** Feeds the open folder's videos (sorted per the shared setting)
-     *  into both the list and the grid adapter. */
+    /** Feeds the open folder's videos (sorted per the folder
+     *  view's own sort setting) into both the list and the grid
+     *  adapter. Smart collections keep their defining order. */
     private void applyFolderVideos() {
         List<VideoItem> videos;
         if (openCollection != null) {
             videos = computeCollection(openCollection);
         } else {
             List<VideoItem> raw = folderMap.get(openFolderPath);
-            videos = sortedCopy(raw != null ? raw : new ArrayList<>());
+            videos = sortedCopyFolder(raw != null ? raw : new ArrayList<>());
         }
         folderVideosAdapter.setVideos(videos);
         folderVideosAdapter.setStates(states);

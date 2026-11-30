@@ -292,16 +292,17 @@
         android:src="@drawable/ic_lock"
         android:visibility="gone" />
 
-    <!-- Control overlay (3.4): rebuilt to the flat reference
-         layout — white controls over the video, no glass pills on
-         the main controls. Top bar: back, fading filename, decoder
-         badge (HW/SW), queue, audio, subtitles, hamburger menu.
-         Centre: previous / play / next only. Above the seekbar:
+    <!-- Control overlay (3.4): the flat reference layout — white
+         controls floating directly over the video, no background
+         bands anywhere; text carries a drop shadow for legibility.
+         Top bar: back, fading filename, decoder badge (HW/SW),
+         queue, audio, subtitles, hamburger menu. Centre: previous /
+         play / next inside one floating glass pill (the signature
+         transport; its glass follows the Glass intensity setting,
+         the play button wears the accent). Above the seekbar:
          "current / total" on the left, plain-text speed and the
          rotate button on the right. Bottom: six flat icons —
-         lock, aspect, zoom, background play, shuffle, repeat. A
-         very subtle translucent scrim sits behind the top and
-         bottom rows only, for legibility. -->
+         lock, aspect, zoom, background play, shuffle, repeat. -->
     <LinearLayout
         android:id="@+id/controls_overlay"
         android:layout_width="match_parent"
@@ -313,7 +314,6 @@
             android:id="@+id/top_bar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#26000000"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="4dp"
@@ -360,6 +360,10 @@
                 android:minWidth="40dp"
                 android:paddingStart="6dp"
                 android:paddingEnd="6dp"
+                android:shadowColor="#80000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
                 android:text="HW"
                 android:textColor="#FFFFFF"
                 android:textSize="13sp"
@@ -402,18 +406,28 @@
                 android:src="@drawable/ic_hamburger" />
         </LinearLayout>
 
-        <!-- Centre transport: previous / play / next (3.4). -->
+        <!-- Centre transport: previous / play / next inside one
+             floating glass pill (3.4). The pill is not clickable,
+             so touches between the buttons still fall through to
+             the video's tap/double-tap zones. -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1">
 
             <LinearLayout
+                android:id="@+id/centre_pill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
+                android:background="@drawable/centre_pill_bg"
+                android:elevation="6dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="8dp">
 
                 <ImageButton
                     android:id="@+id/btn_prev"
@@ -451,7 +465,6 @@
             android:id="@+id/bottom_block"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#26000000"
             android:orientation="vertical"
             android:paddingStart="12dp"
             android:paddingTop="4dp"
@@ -480,6 +493,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:shadowColor="#80000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
                     android:text=" / "
                     android:textColor="#B3FFFFFF"
                     android:textSize="13sp" />
@@ -511,6 +528,10 @@
                     android:minWidth="44dp"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
+                    android:shadowColor="#80000000"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="3"
                     android:text="1.0"
                     android:textColor="#FFFFFF"
                     android:textSize="14sp" />

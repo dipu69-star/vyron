@@ -63,6 +63,8 @@ public final class BackupJson {
         settings.put("viewGrid", AppSettings.isGridView(context));
         settings.put("sortField", AppSettings.sortField(context));
         settings.put("sortAscending", AppSettings.sortAscending(context));
+        settings.put("folderSortField", AppSettings.folderSortField(context));
+        settings.put("folderSortAscending", AppSettings.folderSortAscending(context));
         settings.put("subSize", AppSettings.subSize(context));
         settings.put("subColor", AppSettings.subColor(context));
         settings.put("subBg", AppSettings.subBg(context));
@@ -338,6 +340,16 @@ public final class BackupJson {
         }
         if (s.has("sortAscending")) {
             AppSettings.setSortAscending(context, s.optBoolean("sortAscending"));
+        }
+        if (s.has("folderSortField")) {
+            int v = s.optInt("folderSortField", AppSettings.SORT_NAME);
+            if (v >= AppSettings.SORT_NAME && v <= AppSettings.SORT_DURATION) {
+                AppSettings.setFolderSortField(context, v);
+            }
+        }
+        if (s.has("folderSortAscending")) {
+            AppSettings.setFolderSortAscending(context,
+                    s.optBoolean("folderSortAscending", true));
         }
         if (s.has("subSize")) {
             AppSettings.setSubSize(context, clampIndex(

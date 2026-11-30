@@ -483,7 +483,7 @@ public class SettingsPages {
 
     private void showFolderDialog(Map<String, Integer> counts) {
         final List<String> paths = new ArrayList<>(counts.keySet());
-        paths.sort((a, b) -> a.compareToIgnoreCase(b));
+        paths.sort(NaturalSort.COMPARATOR);
         if (paths.isEmpty()) {
             Toast.makeText(activity, "No video folders found",
                     Toast.LENGTH_SHORT).show();

@@ -70,6 +70,11 @@ public class ServerBrowseActivity extends Activity {
         setTheme(AppSettings.isLightTheme(this)
                 ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        // High-contrast dark overlay (3.4 fix): see LockActivity.
+        if (!AppSettings.isLightTheme(this)
+                && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
         getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         setContentView(R.layout.activity_server_browse);
 
@@ -292,10 +297,12 @@ public class ServerBrowseActivity extends Activity {
                 ftp.disconnect();
             }
         }
-        // Folders first, then files, each alphabetical (case-insensitive).
+        // Folders first, then files, each in natural name order
+        // (3.4): embedded numbers compare by value, so episode
+        // files line up E2 before E10 here too.
         Collections.sort(result, (a, b) -> {
             if (a.directory != b.directory) return a.directory ? -1 : 1;
-            return String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name);
+            return NaturalSort.compare(a.name, b.name);
         });
         return result;
     }

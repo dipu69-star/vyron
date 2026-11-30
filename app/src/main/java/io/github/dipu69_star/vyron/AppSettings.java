@@ -187,6 +187,38 @@ public final class AppSettings {
     }
 
     // ------------------------------------------------------------------
+    // Folder view sort (3.4): the folder detail has its own sort
+    // setting, separate from the Home one above, and its factory
+    // default is Name ascending — a series folder opens already
+    // lined up episode by episode (the name order itself is the
+    // numeric-aware natural order, see NaturalSort). The folder's
+    // Sort/Order controls write these keys; Home keeps the shared
+    // ones. Smart collections ignore both: they keep their
+    // defining order.
+    // ------------------------------------------------------------------
+
+    private static final String KEY_FOLDER_SORT_FIELD = "folder_sort_field"; // int
+    private static final String KEY_FOLDER_SORT_ASC = "folder_sort_ascending"; // boolean
+
+    public static int folderSortField(Context c) {
+        int f = prefs(c).getInt(KEY_FOLDER_SORT_FIELD, SORT_NAME);
+        return f >= SORT_NAME && f <= SORT_DURATION ? f : SORT_NAME;
+    }
+
+    public static void setFolderSortField(Context c, int field) {
+        prefs(c).edit().putInt(KEY_FOLDER_SORT_FIELD, field).apply();
+    }
+
+    /** Default is ascending (episode 1 first). */
+    public static boolean folderSortAscending(Context c) {
+        return prefs(c).getBoolean(KEY_FOLDER_SORT_ASC, true);
+    }
+
+    public static void setFolderSortAscending(Context c, boolean asc) {
+        prefs(c).edit().putBoolean(KEY_FOLDER_SORT_ASC, asc).apply();
+    }
+
+    // ------------------------------------------------------------------
     // Accent color (2.1)
     // ------------------------------------------------------------------
 

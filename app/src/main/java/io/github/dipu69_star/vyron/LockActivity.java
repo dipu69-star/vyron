@@ -35,6 +35,12 @@ public class LockActivity extends Activity {
         setTheme(AppSettings.isLightTheme(this)
                 ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        // High-contrast dark overlay (3.4 fix): MainActivity applied
+        // it, this screen did not — the setting now lands here too.
+        if (!AppSettings.isLightTheme(this)
+                && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
         getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         // Safety net: if the lock was turned off while this screen
         // was on its way up, there is nothing to gate.

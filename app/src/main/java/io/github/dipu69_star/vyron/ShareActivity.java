@@ -37,6 +37,11 @@ public class ShareActivity extends Activity {
         setTheme(AppSettings.isLightTheme(this)
                 ? R.style.AppThemeLight : R.style.AppTheme);
         super.onCreate(savedInstanceState);
+        // High-contrast dark overlay (3.4 fix): see LockActivity.
+        if (!AppSettings.isLightTheme(this)
+                && AppSettings.highContrastDark(this)) {
+            getTheme().applyStyle(R.style.HighContrastDark, true);
+        }
         getTheme().applyStyle(AppSettings.accentStyleRes(this), true);
         setContentView(R.layout.activity_share);
 
