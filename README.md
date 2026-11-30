@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="docs/logo/yrex-logo.jpg" width="120" alt="YREX Player logo">
-</p>
-
 <h1 align="center">YREX Player</h1>
 
 <p align="center">A clean, fast video player for Android — every format, beautifully simple.</p>
@@ -18,13 +14,6 @@
 - Stream from SMB, FTP, WebDAV and Jellyfin, or paste any direct link.
 - Music tab with lyrics, an equalizer and background playback.
 - Themes, seasonal looks and a clean, pill-style player.
-
-## Showcase
-
-<p>
-  <img src="docs/screenshots/home.jpg" width="280" alt="YREX Player home screen">
-  <img src="docs/screenshots/series.jpg" width="280" alt="Series episodes grouped in order">
-</p>
 
 ## Installation
 
