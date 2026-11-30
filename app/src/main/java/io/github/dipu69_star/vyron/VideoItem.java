@@ -11,9 +11,13 @@ public class VideoItem {
     public final int width;
     public final int height;
     public final Uri uri;
+    /** Absolute file path (MediaStore DATA); may be null on exotic providers. */
+    public final String path;
+    /** MediaStore DATE_ADDED, in seconds since epoch. */
+    public final long dateAddedSec;
 
     public VideoItem(long id, String title, long durationMs, long sizeBytes,
-                     int width, int height, Uri uri) {
+                     int width, int height, Uri uri, String path, long dateAddedSec) {
         this.id = id;
         this.title = title;
         this.durationMs = durationMs;
@@ -21,6 +25,28 @@ public class VideoItem {
         this.width = width;
         this.height = height;
         this.uri = uri;
+        this.path = path;
+        this.dateAddedSec = dateAddedSec;
+    }
+
+    /** Stable key used in the database (play_state / playlist_items). */
+    public String key() {
+        return (path != null && !path.isEmpty()) ? path : uri.toString();
+    }
+
+    /** Parent folder path, or "" when the file path is unknown. */
+    public String folderPath() {
+        if (path == null) return "";
+        int slash = path.lastIndexOf('/');
+        return slash > 0 ? path.substring(0, slash) : "";
+    }
+
+    /** Display name of the containing folder. */
+    public String folderName() {
+        String folder = folderPath();
+        if (folder.isEmpty()) return "Unknown folder";
+        int slash = folder.lastIndexOf('/');
+        return slash >= 0 ? folder.substring(slash + 1) : folder;
     }
 
     /** "1:02:03" or "2:34" */
