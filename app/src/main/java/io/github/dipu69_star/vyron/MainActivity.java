@@ -1,6 +1,8 @@
 package io.github.dipu69_star.vyron;
 
 import android.Manifest;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
@@ -30,6 +32,7 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
@@ -117,6 +120,8 @@ public class MainActivity extends Activity {
 
     // Chrome
     private View appBar;
+    private TextView appTitle;
+    private ObjectAnimator titleBreath;
     private EditText searchBox;
     private View bottomNav;
     private LinearLayout permissionPanel;
@@ -235,6 +240,7 @@ public class MainActivity extends Activity {
         db = new VyronDb(this);
 
         appBar = findViewById(R.id.app_bar);
+        appTitle = findViewById(R.id.app_title);
         searchBox = findViewById(R.id.search_box);
         bottomNav = findViewById(R.id.bottom_nav);
         permissionPanel = findViewById(R.id.permission_panel);
@@ -312,6 +318,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (seasonOverlay != null) seasonOverlay.start();
+        startTitleBreathing();
         applyTabVisibility();
         updateMiniPlayer();
         if (libraryLoaded && hasVideoPermission()) {
@@ -331,12 +338,42 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        stopTitleBreathing();
         if (seasonOverlay != null) seasonOverlay.stop();
         super.onPause();
     }
 
+    /**
+     * Title breathing fade (2.7): the "VYRON" app-bar title eases
+     * slowly between full alpha and 0.55 and back (2.4 s each way,
+     * smooth in/out, forever). One animator on one TextView, created
+     * once and reused; it runs only while the activity is resumed,
+     * so it costs nothing in the background, and stopping it restores
+     * full alpha so the title never sits dimmed.
+     */
+    private void startTitleBreathing() {
+        if (appTitle == null) return;
+        if (titleBreath == null) {
+            titleBreath = ObjectAnimator.ofFloat(appTitle, View.ALPHA,
+                    1f, 0.55f);
+            titleBreath.setDuration(2400);
+            titleBreath.setRepeatCount(ValueAnimator.INFINITE);
+            titleBreath.setRepeatMode(ValueAnimator.REVERSE);
+            titleBreath.setInterpolator(new AccelerateDecelerateInterpolator());
+        }
+        if (!titleBreath.isStarted()) titleBreath.start();
+    }
+
+    private void stopTitleBreathing() {
+        if (titleBreath != null && titleBreath.isStarted()) {
+            titleBreath.cancel();
+        }
+        if (appTitle != null) appTitle.setAlpha(1f);
+    }
+
     @Override
     protected void onDestroy() {
+        stopTitleBreathing();
         PlaybackService.removeListener(miniListener);
         if (db != null) db.close();
         super.onDestroy();
