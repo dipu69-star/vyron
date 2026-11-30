@@ -66,6 +66,40 @@
             android:src="@drawable/ic_volume" />
     </LinearLayout>
 
+    <!-- Double-tap seek indicator -->
+    <TextView
+        android:id="@+id/dt_indicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/seek_indicator_bg"
+        android:paddingStart="18dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="18dp"
+        android:paddingBottom="10dp"
+        android:textColor="#FFFFFF"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- Long-press speed-boost badge -->
+    <TextView
+        android:id="@+id/boost_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/seek_indicator_bg"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:text="2×"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
     <!-- Seek gesture indicator -->
     <TextView
         android:id="@+id/seek_indicator"
@@ -247,11 +281,19 @@
                 android:orientation="horizontal">
 
                 <ImageButton
+                    android:id="@+id/btn_prev"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Previous video"
+                    android:src="@android:drawable/ic_media_previous" />
+
+                <ImageButton
                     android:id="@+id/btn_rew"
                     android:layout_width="52dp"
                     android:layout_height="52dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Back 10 seconds"
+                    android:contentDescription="Back"
                     android:src="@android:drawable/ic_media_rew" />
 
                 <ImageButton
@@ -267,8 +309,16 @@
                     android:layout_width="52dp"
                     android:layout_height="52dp"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Forward 10 seconds"
+                    android:contentDescription="Forward"
                     android:src="@android:drawable/ic_media_ff" />
+
+                <ImageButton
+                    android:id="@+id/btn_next"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Next video"
+                    android:src="@android:drawable/ic_media_next" />
             </LinearLayout>
 
             <!-- Seek bar row -->
