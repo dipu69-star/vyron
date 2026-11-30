@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark">#0D1B1E</color>
+    <color name="bg_bar">#10262A</color>
+    <color name="bg_item">#132A2E</color>
+    <color name="accent_teal">#1DB9A3</color>
+    <color name="text_primary">#F2F7F7</color>
+    <color name="text_secondary">#9FB8BA</color>
+    <color name="progress_track">#2A4448</color>
+    <color name="overlay_bg">#B3000000</color>
+</resources>

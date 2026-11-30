@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VYRON</string>
+    <string name="search_hint">Search videos</string>
+    <string name="no_videos">No videos found on this device.</string>
+    <string name="permission_title">Permission needed</string>
+    <string name="permission_message">VYRON needs access to your videos so it can list and play them. Your files never leave your phone.</string>
+    <string name="grant_permission">Grant permission</string>
+</resources>
