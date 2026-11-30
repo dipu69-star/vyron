@@ -173,10 +173,21 @@ public class SectionAdapter extends BaseAdapter {
         boolean isSelected = selecting && selected.contains(v.key());
         h.check.setVisibility(selecting ? View.VISIBLE : View.GONE);
         h.check.setChecked(isSelected);
-        convertView.setBackgroundColor(isSelected
-                ? Color.argb(46, Color.red(accentColor),
-                        Color.green(accentColor), Color.blue(accentColor))
-                : Color.TRANSPARENT);
+        // Selection tints the row; unselecting must restore the
+        // row's glass card background (2.6), not wipe it to nothing.
+        if (isSelected) {
+            if (convertView.getTag(R.id.row_orig_bg) == null) {
+                convertView.setTag(R.id.row_orig_bg,
+                        convertView.getBackground());
+            }
+            convertView.setBackgroundColor(Color.argb(46,
+                    Color.red(accentColor), Color.green(accentColor),
+                    Color.blue(accentColor)));
+        } else if (convertView.getTag(R.id.row_orig_bg) != null) {
+            convertView.setBackground(
+                    (android.graphics.drawable.Drawable)
+                            convertView.getTag(R.id.row_orig_bg));
+        }
         long pos = st != null ? st.position : 0;
         long dur = st != null && st.duration > 0 ? st.duration : v.durationMs;
         if (st != null && !st.completed && pos > 5000 && dur > 0 && pos < dur - 5000) {
