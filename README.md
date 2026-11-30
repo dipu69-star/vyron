@@ -5,15 +5,17 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 3.4 (versionCode 19) — a design release: the
+- **Version:** 3.4 (versionCode 20) — a design release: the
   app **Settings are rebuilt as category pages** (Appearance,
   Media library, Player, Gestures, Audio, Subtitle, General,
   About) and the **player screen is rebuilt flat and minimal**
   — back + fading filename + an **HW/SW decoder badge** (tap
-  it to switch engines live), queue / audio / subtitles /
-  hamburger on top, previous · play · next in a floating
-  glass pill in the centre, "current / total" time with
-  plain-text speed and rotate, and a six-icon bottom row
+  it to switch engines live), queue / audio / subtitles on
+  top with the hamburger at the right edge just below,
+  previous · play · next as plain glyphs in the centre,
+  "current / total" time with plain-text speed, rotate and
+  a hide-controls chevron, a thin seekbar with a round white
+  thumb, and a six-icon bottom row grouped at the left
   (lock, aspect, zoom, background play, shuffle, repeat).
   Videos **fill the screen by default** (Crop; an aspect you
   pick yourself still wins), series folders open in **episode
@@ -708,31 +710,31 @@ unchanged.
   App lock, Share over Wi-Fi, Clear playback history, Check
   for updates; About shows version, package, the playback
   engines (MediaPlayer · LibVLC 3.6.4) and the source link.
-- **The player screen is flat — with one signature piece of
-  glass.** The top and bottom controls float directly over
-  the video with **no background bands at all** (the text
-  carries a drop shadow instead), and the Glass intensity
-  setting still drives the in-player sheet and the optional
-  glass seekbar. The one glass element is the **centre
-  transport pill**: previous · big play/pause · next inside a
-  single floating glass capsule — translucent fill and
-  hairline border following the Glass intensity setting, a
-  soft shadow, and the play/pause button in the accent
-  colour. Top bar: back, the filename (tap = Media info),
-  the **decoder badge** — HW or SW for the decode path
-  actually running; tapping it opens a menu with the three
-  real choices (Framework engine / VLC hardware / VLC
-  software) and switches live at the current position —
-  then Queue, Audio track, Subtitles (CC) and the hamburger
-  menu (the old ⋮ menu, PiP included). Double-tap seek
-  stays, using the seek increment. Above the seekbar:
+- **The player screen is flat — 100% the reference layout
+  (vc20).** Every control floats directly over the video
+  with **no background at all** — no bands, no centre pill,
+  no accent tint (the text carries a drop shadow instead);
+  glass survives only in the in-player sheet and the
+  optional glass seekbar, per the panel settings. Top bar:
+  back, the filename (tap = Media info), the **decoder
+  badge** — HW or SW for the decode path actually running;
+  tapping it opens a menu with the three real choices
+  (Framework engine / VLC hardware / VLC software) and
+  switches live at the current position — then Queue,
+  Audio track and Subtitles (a caption-box glyph). The
+  hamburger menu (the old ⋮ menu, PiP included) sits at
+  the right edge just below the top bar. Centre: previous
+  · big play/pause · next as plain white glyphs. Double-tap
+  seek stays, using the seek increment. Above the seekbar:
   "00:01 / 25:40" combined time, speed as plain text
-  (tap = picker) and a rotate button. The seekbar keeps its
-  thumbnail-preview bubble. Bottom row, six evenly spaced:
-  Lock, Aspect, Zoom (100→125→150→200% presets), Background
-  play, Shuffle, Repeat. Minimal UI now hides the top-right
-  icon group and the bottom row, leaving filename, centre,
-  time and seekbar.
+  (tap = picker), a rotate button and an edge chevron that
+  fades the controls out. The seekbar is a thin line with a
+  round white thumb and keeps its thumbnail-preview bubble.
+  Bottom row, six grouped at the left: Lock, Aspect, Zoom
+  (100→125→150→200% presets), Background play, Shuffle,
+  Repeat. Minimal UI now hides the top-right icon group and
+  the bottom row, leaving filename, centre, time and
+  seekbar.
 - **Videos fill the screen.** The default aspect is now
   **Crop**: a video fills the display, centre-cropping the
   overflow, instead of opening with black side bars. Only an

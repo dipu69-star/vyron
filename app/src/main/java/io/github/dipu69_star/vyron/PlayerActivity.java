@@ -205,16 +205,13 @@ public class PlayerActivity extends Activity {
     private final List<View> minimalHiddenViews = new ArrayList<>();
 
     // Flat redesign (3.4): the title is a plain TextView now (no
-    // pill); the centre cluster sits inside a glass pill and has
-    // no glow halo — centreGlow stays declared but is never
+    // pill); the centre cluster is plain glyphs on the video and
+    // has no glow halo — centreGlow stays declared but is never
     // assigned, so startGlow/stopGlow no-op.
     private View centreGlow;
     private ImageButton repeatBtn;
     private TextView decoderBtn;
     private ImageButton shuffleBtn;
-    /** Centre transport pill (3.4): the glass container of the
-     *  prev / play / next cluster. */
-    private View centrePill;
     /** Set once the preferred-language pass ran for this VLC item. */
     private boolean vlcLangApplied;
     /** Pulse animating the centre glow; runs only while visible. */
@@ -609,7 +606,6 @@ public class PlayerActivity extends Activity {
         seekFx = findViewById(R.id.seek_fx);
         decoderBtn = findViewById(R.id.btn_decoder);
         shuffleBtn = findViewById(R.id.btn_shuffle);
-        centrePill = findViewById(R.id.centre_pill);
         repeatBtn = findViewById(R.id.btn_repeat);
 
         scaleDetector = new ScaleGestureDetector(this,
@@ -669,6 +665,9 @@ public class PlayerActivity extends Activity {
         // instead of cycling.
         speedBtn.setOnClickListener(v -> showSpeedDialog());
         findViewById(R.id.btn_rotate).setOnClickListener(v -> cycleOrientation());
+        // Edge chevron (vc20, from the reference layout): fades
+        // the controls out, the same fade as the auto-hide.
+        findViewById(R.id.btn_collapse).setOnClickListener(v -> fadeOutControls());
         findViewById(R.id.btn_lock).setOnClickListener(v -> lockControls());
         findViewById(R.id.btn_aspect).setOnClickListener(v -> cycleAspect());
         findViewById(R.id.btn_audio).setOnClickListener(v -> showTrackPicker(true));
@@ -3794,19 +3793,13 @@ public class PlayerActivity extends Activity {
                 AppSettings.PS_SHOW_BACKGROUND) ? View.VISIBLE : View.GONE);
         applyMinimalUi();
 
-        // Flat layout (3.4): the top and bottom controls wear no
-        // backgrounds at all — no scrim bands; they float directly
+        // Flat layout (vc20, 100% the reference): no control on
+        // the video wears a background — no scrim bands, no
+        // centre pill, no accent tint; everything floats directly
         // over the video and the text carries a drop shadow for
-        // legibility (XML shadow attributes). The one piece of
-        // glass on the main screen is the centre transport pill:
-        // its fill/stroke follow the Glass intensity setting, like
-        // the sheet and the glass-seekbar option below.
-        if (centrePill != null) {
-            centrePill.setBackgroundResource(light
-                    ? R.drawable.centre_pill_bg_light
-                    : R.drawable.centre_pill_bg);
-            applyGlass(centrePill, light);
-        }
+        // legibility (XML shadow attributes). Glass survives only
+        // where the panel settings ask for it (the settings sheet
+        // and the glass-seekbar option below).
 
         if (AppSettings.playerBool(this, AppSettings.PS_GLASS_SEEKBAR)) {
             seekRow.setBackgroundResource(light
@@ -3846,6 +3839,7 @@ public class PlayerActivity extends Activity {
                 R.id.btn_subs, R.id.btn_more, R.id.btn_lock,
                 R.id.btn_aspect, R.id.btn_zoom, R.id.btn_rotate,
                 R.id.btn_background, R.id.btn_prev, R.id.btn_next,
+                R.id.btn_play_center, R.id.btn_collapse,
                 R.id.btn_unlock};
         for (int id : tintIds) {
             View b = findViewById(id);
@@ -3854,12 +3848,9 @@ public class PlayerActivity extends Activity {
             }
         }
         unlockBtn.setImageTintList(tintList);
-        // The pill's play/pause button is the signature accent
-        // (3.4): it always wears the accent colour in force, in
-        // both skins and regardless of "match theme" — prev/next
-        // beside it keep the shared tint above.
-        playCenterBtn.setImageTintList(
-                ColorStateList.valueOf(accentColorValue()));
+        // The centre play/pause button takes the shared tint like
+        // every other glyph (vc20): plain white on the dark skin —
+        // the vc19 pill's signature accent tint is gone.
 
         int ink = light ? 0xFF14282C : 0xFFFFFFFF;
         playerTitle.setTextColor(ink);
@@ -3930,7 +3921,12 @@ public class PlayerActivity extends Activity {
         return null;
     }
 
-    /** Seek thumb (3.0): the halo and core follow the accent. */
+    /**
+     * Seek thumb: since vc20 the layout pins a plain white dot
+     * (seek_thumb_white), so there is nothing to recolour — the
+     * legacy accent halo/core layers are no longer used and this
+     * simply re-asserts the thumb drawable.
+     */
     private void styleSeekThumb() {
         if (seekBar == null) return;
         Drawable t = seekBar.getThumb();
