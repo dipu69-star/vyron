@@ -19,9 +19,14 @@ import java.util.Map;
  *              favorite, completed) — one row per video ever played/starred.
  *              Since DB v2 it also carries the per-video player memory:
  *              audio_track, sub_track, sub_uri, aspect (see State).
+ *              Since DB v3 it also remembers the per-video speed.
  *   playlists(id PK, name, created)
  *   playlist_items(playlist_id, path, sort_order)
  *   url_history(url PK, last_played) — Network tab stream history.
+ *   servers(id PK, name, type, host, port, base_path, username,
+ *              password, secure, created) — saved FTP / WebDAV servers
+ *              (2.4). Passwords live only in this table: they are never
+ *              written to backups/exports.
  *
  * The key for a local video is its file path (MediaStore DATA); for a
  * streamed URL it is the URL itself. Everything stays on the device.
@@ -33,7 +38,11 @@ public class VyronDb extends SQLiteOpenHelper {
     public static final String LEGACY_PREFS = "positions";
 
     private static final String DB_NAME = "vyron.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
+
+    /** Server type values stored in servers.type. */
+    public static final String SERVER_FTP = "ftp";
+    public static final String SERVER_WEBDAV = "webdav";
 
     public static class State {
         public long position = 0;
@@ -55,6 +64,36 @@ public class VyronDb extends SQLiteOpenHelper {
         public String subUri = null;
         /** Remembered aspect mode (0 Fit, 1 Stretch, 2 Crop); -1 = unset. */
         public int aspect = -1;
+        /** Remembered playback speed for this video (2.4); -1 = unset,
+         *  fall back to the global default speed. */
+        public float speed = -1f;
+    }
+
+    /** One saved network server (2.4): FTP or WebDAV. */
+    public static class Server {
+        public long id = -1;
+        public String name = "";
+        public String type = SERVER_FTP;
+        public String host = "";
+        public int port = 21;
+        public String basePath = "/";
+        public String username = "";
+        public String password = "";
+        /** WebDAV only: 1 = HTTPS, 0 = HTTP. Ignored for FTP. */
+        public int secure = 0;
+
+        /** "https" for a secure WebDAV server, "http" otherwise. */
+        public String scheme() {
+            return SERVER_WEBDAV.equals(type) && secure != 0
+                    ? "https" : "http";
+        }
+
+        /** Default port for the server's type/scheme. */
+        public int effectivePort() {
+            if (port > 0) return port;
+            if (SERVER_WEBDAV.equals(type)) return secure != 0 ? 443 : 80;
+            return 21;
+        }
     }
 
     public static class Playlist {
@@ -96,7 +135,8 @@ public class VyronDb extends SQLiteOpenHelper {
                 + "audio_track INTEGER NOT NULL DEFAULT -1,"
                 + "sub_track INTEGER NOT NULL DEFAULT -2,"
                 + "sub_uri TEXT,"
-                + "aspect INTEGER NOT NULL DEFAULT -1)");
+                + "aspect INTEGER NOT NULL DEFAULT -1,"
+                + "speed REAL NOT NULL DEFAULT -1)");
         db.execSQL("CREATE TABLE playlists("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "name TEXT NOT NULL,"
@@ -109,6 +149,21 @@ public class VyronDb extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE url_history("
                 + "url TEXT PRIMARY KEY,"
                 + "last_played INTEGER NOT NULL DEFAULT 0)");
+        createServersTable(db);
+    }
+
+    private static void createServersTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE servers("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "name TEXT NOT NULL,"
+                + "type TEXT NOT NULL DEFAULT 'ftp',"
+                + "host TEXT NOT NULL,"
+                + "port INTEGER NOT NULL DEFAULT 0,"
+                + "base_path TEXT NOT NULL DEFAULT '/',"
+                + "username TEXT NOT NULL DEFAULT '',"
+                + "password TEXT NOT NULL DEFAULT '',"
+                + "secure INTEGER NOT NULL DEFAULT 0,"
+                + "created INTEGER NOT NULL DEFAULT 0)");
     }
 
     @Override
@@ -124,6 +179,12 @@ public class VyronDb extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE play_state ADD COLUMN sub_uri TEXT");
             db.execSQL("ALTER TABLE play_state"
                     + " ADD COLUMN aspect INTEGER NOT NULL DEFAULT -1");
+        }
+        if (oldVersion < 3) {
+            // 2.4: per-video speed memory + the saved-servers table.
+            db.execSQL("ALTER TABLE play_state"
+                    + " ADD COLUMN speed REAL NOT NULL DEFAULT -1");
+            createServersTable(db);
         }
     }
 
@@ -143,12 +204,13 @@ public class VyronDb extends SQLiteOpenHelper {
         s.subTrack = c.getInt(7);
         s.subUri = c.isNull(8) ? null : c.getString(8);
         s.aspect = c.getInt(9);
+        s.speed = c.getFloat(10);
         return s;
     }
 
     private static final String STATE_COLS =
             "position,duration,play_count,last_played,favorite,completed,"
-                    + "audio_track,sub_track,sub_uri,aspect";
+                    + "audio_track,sub_track,sub_uri,aspect,speed";
 
     /** Returns the state for a path, or null if the video was never touched. */
     public State getState(String path) {
@@ -180,6 +242,7 @@ public class VyronDb extends SQLiteOpenHelper {
                 s.subTrack = c.getInt(8);
                 s.subUri = c.isNull(9) ? null : c.getString(9);
                 s.aspect = c.getInt(10);
+                s.speed = c.getFloat(11);
                 out.put(path, s);
             }
         }
@@ -273,6 +336,18 @@ public class VyronDb extends SQLiteOpenHelper {
         ensureRow(db, path);
         ContentValues v = new ContentValues();
         v.put("aspect", aspect);
+        db.update("play_state", v, "path=?", new String[]{path});
+    }
+
+    /** Per-video speed memory (2.4): saved when the user changes the
+     *  speed in the player; restored on reopen. Like the other player
+     *  memory, it survives "Clear playback history". */
+    public void setSpeed(String path, float speed) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        ContentValues v = new ContentValues();
+        v.put("speed", speed);
         db.update("play_state", v, "path=?", new String[]{path});
     }
 
@@ -477,5 +552,73 @@ public class VyronDb extends SQLiteOpenHelper {
 
     public void deleteUrlHistory(String url) {
         getWritableDatabase().delete("url_history", "url=?", new String[]{url});
+    }
+
+    // ------------------------------------------------------------------
+    // servers (2.4): saved FTP / WebDAV servers for the Network tab
+    // ------------------------------------------------------------------
+
+    private static final String SERVER_COLS =
+            "id,name,type,host,port,base_path,username,password,secure";
+
+    private Server readServer(Cursor c) {
+        Server s = new Server();
+        s.id = c.getLong(0);
+        s.name = c.getString(1);
+        s.type = c.getString(2);
+        s.host = c.getString(3);
+        s.port = c.getInt(4);
+        s.basePath = c.getString(5);
+        s.username = c.getString(6);
+        s.password = c.getString(7);
+        s.secure = c.getInt(8);
+        return s;
+    }
+
+    /** All saved servers, oldest first. */
+    public List<Server> getServers() {
+        List<Server> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.query("servers", SERVER_COLS.split(","),
+                null, null, null, null, "created ASC, id ASC")) {
+            while (c.moveToNext()) out.add(readServer(c));
+        }
+        return out;
+    }
+
+    public Server getServer(long id) {
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.query("servers", SERVER_COLS.split(","),
+                "id=?", new String[]{String.valueOf(id)},
+                null, null, null)) {
+            return c.moveToFirst() ? readServer(c) : null;
+        }
+    }
+
+    /** Inserts (id &lt; 0) or updates a server; returns its id. */
+    public long saveServer(Server s) {
+        SQLiteDatabase db = getWritableDatabase();
+        ContentValues v = new ContentValues();
+        v.put("name", s.name == null ? "" : s.name);
+        v.put("type", s.type == null ? SERVER_FTP : s.type);
+        v.put("host", s.host == null ? "" : s.host);
+        v.put("port", s.port);
+        v.put("base_path", s.basePath == null || s.basePath.isEmpty()
+                ? "/" : s.basePath);
+        v.put("username", s.username == null ? "" : s.username);
+        v.put("password", s.password == null ? "" : s.password);
+        v.put("secure", s.secure);
+        if (s.id >= 0) {
+            db.update("servers", v, "id=?",
+                    new String[]{String.valueOf(s.id)});
+            return s.id;
+        }
+        v.put("created", System.currentTimeMillis());
+        return db.insert("servers", null, v);
+    }
+
+    public void deleteServer(long id) {
+        getWritableDatabase().delete("servers", "id=?",
+                new String[]{String.valueOf(id)});
     }
 }
