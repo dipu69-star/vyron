@@ -34,9 +34,11 @@ import java.util.List;
 
 /**
  * Full-screen player with an MX Player-style interface:
- * auto-hiding control overlay, touch gestures (left-half vertical swipe =
- * brightness, right-half vertical swipe = volume, horizontal swipe = seek),
- * screen lock, aspect-ratio modes, audio/subtitle track pickers and PiP.
+ * auto-rotate that follows the video's shape (with lock-landscape /
+ * lock-portrait overrides), auto-hiding control overlay, touch gestures
+ * (left-half vertical swipe = brightness, right-half vertical swipe =
+ * volume, horizontal swipe = seek), screen lock, aspect-ratio modes,
+ * audio/subtitle track pickers, a sleep timer and PiP.
  */
 public class PlayerActivity extends Activity {
 
@@ -57,6 +59,11 @@ public class PlayerActivity extends Activity {
     private static final int GESTURE_BRIGHTNESS = 1;
     private static final int GESTURE_VOLUME = 2;
     private static final int GESTURE_SEEK = 3;
+
+    private static final int ORIENT_AUTO = 0;
+    private static final int ORIENT_LANDSCAPE = 1;
+    private static final int ORIENT_PORTRAIT = 2;
+    private static final String[] ORIENT_NAMES = {"Auto", "Landscape", "Portrait"};
 
     private AspectVideoView videoView;
     private FrameLayout videoContainer;
@@ -91,8 +98,9 @@ public class PlayerActivity extends Activity {
     private boolean prepared = false;
     private boolean completed = false;
     private boolean scrubbing = false;
-    private boolean landscape = true;
+    private int orientationMode = ORIENT_AUTO;
     private boolean locked = false;
+    private int sleepMinutes = 0;
 
     // Gesture state
     private int gestureMode = GESTURE_NONE;
@@ -146,6 +154,15 @@ public class PlayerActivity extends Activity {
         }
     };
 
+    /** Sleep timer expiry: pause playback and leave the player. */
+    private final Runnable sleepRunnable = () -> {
+        if (videoView != null && videoView.isPlaying()) {
+            videoView.pause();
+            savePosition();
+        }
+        finish();
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -189,7 +206,7 @@ public class PlayerActivity extends Activity {
         findViewById(R.id.btn_rew).setOnClickListener(v -> seekBy(-10_000));
         findViewById(R.id.btn_ff).setOnClickListener(v -> seekBy(10_000));
         speedBtn.setOnClickListener(v -> cycleSpeed());
-        findViewById(R.id.btn_rotate).setOnClickListener(v -> toggleOrientation());
+        findViewById(R.id.btn_rotate).setOnClickListener(v -> cycleOrientation());
         findViewById(R.id.btn_lock).setOnClickListener(v -> lockControls());
         findViewById(R.id.btn_aspect).setOnClickListener(v -> cycleAspect());
         findViewById(R.id.btn_pip).setOnClickListener(v -> enterPip());
@@ -237,9 +254,11 @@ public class PlayerActivity extends Activity {
                 if (w > 0 && h > 0) {
                     videoWidth = w;
                     videoHeight = h;
+                    applyOrientation();
                     applyAspect();
                 }
             });
+            applyOrientation();
             int dur = videoView.getDuration();
             if (dur > 0) {
                 seekBar.setMax(dur);
@@ -634,7 +653,9 @@ public class PlayerActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(0, 1, 0, "Playback speed (" + trimSpeed(SPEEDS[speedIndex]) + "×)");
         menu.getMenu().add(0, 2, 0, "Aspect ratio (" + ASPECT_NAMES[aspectMode] + ")");
-        menu.getMenu().add(0, 3, 0, landscape ? "Portrait orientation" : "Landscape orientation");
+        menu.getMenu().add(0, 3, 0, "Orientation (" + ORIENT_NAMES[orientationMode] + ")");
+        menu.getMenu().add(0, 4, 0, sleepMinutes > 0
+                ? "Sleep timer (" + sleepMinutes + " min)" : "Sleep timer");
         menu.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1:
@@ -644,13 +665,47 @@ public class PlayerActivity extends Activity {
                     cycleAspect();
                     return true;
                 case 3:
-                    toggleOrientation();
+                    cycleOrientation();
+                    return true;
+                case 4:
+                    showSleepDialog();
                     return true;
                 default:
                     return false;
             }
         });
         menu.show();
+        scheduleHide();
+    }
+
+    private void showSleepDialog() {
+        final int[] options = {0, 10, 20, 30, 60};
+        String[] labels = {"Off", "10 minutes", "20 minutes", "30 minutes", "60 minutes"};
+        int checked = 0;
+        for (int i = 0; i < options.length; i++) {
+            if (options[i] == sleepMinutes) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Sleep timer")
+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
+                    setSleepTimer(options[which]);
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        scheduleHide();
+    }
+
+    private void setSleepTimer(int minutes) {
+        sleepMinutes = minutes;
+        handler.removeCallbacks(sleepRunnable);
+        if (minutes > 0) {
+            handler.postDelayed(sleepRunnable, minutes * 60_000L);
+            Toast.makeText(this, "Sleep timer: " + minutes + " min",
+                    Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Sleep timer off", Toast.LENGTH_SHORT).show();
+        }
         scheduleHide();
     }
 
@@ -755,12 +810,40 @@ public class PlayerActivity extends Activity {
         return String.valueOf(s);
     }
 
-    private void toggleOrientation() {
-        landscape = !landscape;
-        setRequestedOrientation(landscape
-                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    /** Cycles Auto → Lock landscape → Lock portrait → Auto. */
+    private void cycleOrientation() {
+        orientationMode = (orientationMode + 1) % ORIENT_NAMES.length;
+        applyOrientation();
+        Toast.makeText(this, "Orientation: " + ORIENT_NAMES[orientationMode],
+                Toast.LENGTH_SHORT).show();
         scheduleHide();
+    }
+
+    /**
+     * In Auto mode the player follows the video's own shape, MX-style: a
+     * landscape video rotates the player to (sensor) landscape, a portrait
+     * video keeps it in (sensor) portrait. The sensor variants let the user
+     * flip the phone 180° within the same axis. Lock modes pin the axis
+     * regardless of the video.
+     */
+    private void applyOrientation() {
+        switch (orientationMode) {
+            case ORIENT_LANDSCAPE:
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                break;
+            case ORIENT_PORTRAIT:
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                break;
+            default: // ORIENT_AUTO
+                if (videoWidth > 0 && videoHeight > 0) {
+                    setRequestedOrientation(videoWidth >= videoHeight
+                            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+                } else {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                }
+                break;
+        }
     }
 
     private void toggleOverlay() {
@@ -822,6 +905,7 @@ public class PlayerActivity extends Activity {
         handler.removeCallbacks(hideRunnable);
         handler.removeCallbacks(hideIndicatorsRunnable);
         handler.removeCallbacks(hideUnlockRunnable);
+        handler.removeCallbacks(sleepRunnable);
         super.onDestroy();
     }
 }

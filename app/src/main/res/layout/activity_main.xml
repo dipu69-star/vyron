@@ -5,11 +5,11 @@
     android:background="@color/bg_dark"
     android:orientation="vertical">
 
-    <!-- App bar -->
+    <!-- App bar (flat: same surface as the list, no separate bar colour) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_bar"
+        android:background="@color/bg_dark"
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingTop="14dp"
@@ -29,7 +29,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:background="@color/bg_item"
+            android:background="@drawable/search_bg"
             android:hint="@string/search_hint"
             android:imeOptions="actionSearch"
             android:inputType="text"
@@ -52,8 +52,8 @@
             android:id="@+id/video_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:divider="@null"
-            android:dividerHeight="0dp" />
+            android:divider="@color/divider"
+            android:dividerHeight="1dp" />
 
         <TextView
             android:id="@+id/empty_text"
