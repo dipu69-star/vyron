@@ -17,7 +17,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.database.Cursor;
 import android.graphics.Typeface;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -41,7 +43,9 @@ import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -158,6 +162,7 @@ public class PlayerActivity extends Activity {
     private int cachedFrameMs = 0;
 
     private static final int REQ_PICK_SUBTITLE = 7301;
+    private static final int REQ_PICK_FONT = 7303;
 
     private AudioManager audioManager;
     private int maxVolume = 0;
@@ -177,6 +182,10 @@ public class PlayerActivity extends Activity {
     private float currentSpeed = 1.0f;
     /** Reclaim position from the background service (2.4); -1 = none. */
     private long startPosOverride = -1;
+    /** True while playback lives in the background service (2.6). */
+    private boolean bgHandedOff = false;
+    /** True while a file picker we launched is in front (2.6). */
+    private boolean internalNav = false;
     private int seekSecondsSetting = 10;
     private int repeatMode = REPEAT_OFF;
     private boolean shuffle = false;
@@ -1324,6 +1333,7 @@ public class PlayerActivity extends Activity {
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
                 "text/plain", "text/vtt", "application/x-subrip", "text/x-ssa"});
         try {
+            internalNav = true;
             startActivityForResult(intent, REQ_PICK_SUBTITLE);
         } catch (Exception e) {
             Toast.makeText(this, "No file picker available",
@@ -1335,8 +1345,24 @@ public class PlayerActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode,
                                     Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_SUBTITLE || resultCode != RESULT_OK
-                || data == null || data.getData() == null) {
+        if (resultCode != RESULT_OK || data == null
+                || data.getData() == null) {
+            return;
+        }
+        if (requestCode == REQ_PICK_FONT) {
+            Uri fontUri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(fontUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+                // The font is copied into private storage during import,
+                // so a non-persistable grant is not a problem.
+            }
+            importFont(fontUri);
+            scheduleHide();
+            return;
+        }
+        if (requestCode != REQ_PICK_SUBTITLE) {
             return;
         }
         Uri uri = data.getData();
@@ -1597,6 +1623,9 @@ public class PlayerActivity extends Activity {
 
     private void applySubtitleStyle() {
         if (subtitleText == null) return;
+        // One typeface for both rendering paths: external files and
+        // embedded timed text both land on this TextView.
+        subtitleText.setTypeface(AppSettings.subTypeface(this));
         subtitleText.setTextSize(AppSettings.subSizeSp(this));
         subtitleText.setTextColor(AppSettings.subColorValue(this));
         subtitleText.setBackgroundColor(AppSettings.subBgValue(this));
@@ -1626,11 +1655,13 @@ public class PlayerActivity extends Activity {
     }
 
     private void showSubtitleSettings() {
+        String fontName = AppSettings.subFontName(this);
         String[] rows = {
                 "Text size: " + AppSettings.SUB_SIZE_LABELS[AppSettings.subSize(this)],
                 "Text color: " + AppSettings.SUB_COLOR_LABELS[AppSettings.subColor(this)],
                 "Background: " + AppSettings.SUB_BG_LABELS[AppSettings.subBg(this)],
-                "Delay: " + formatDelay(AppSettings.subDelayMs(this))
+                "Delay: " + formatDelay(AppSettings.subDelayMs(this)),
+                "Font: " + (fontName == null ? "Default" : fontName)
         };
         new AlertDialog.Builder(this)
                 .setTitle("Subtitle settings")
@@ -1653,8 +1684,10 @@ public class PlayerActivity extends Activity {
                                     AppSettings.setSubBg(PlayerActivity.this, v);
                                     applySubtitleStyle();
                                 });
-                    } else {
+                    } else if (which == 3) {
                         showSubDelayDialog();
+                    } else {
+                        showFontDialog();
                     }
                 })
                 .setNegativeButton("Back", null)
@@ -1687,6 +1720,181 @@ public class PlayerActivity extends Activity {
     private static String formatDelay(int ms) {
         if (ms == 0) return "0.0s";
         return String.format(Locale.US, "%+.1fs", ms / 1000.0f);
+    }
+
+    // -- Subtitle font (2.6) --
+
+    private void showFontDialog() {
+        boolean custom = AppSettings.subFontName(this) != null;
+        String[] rows = custom
+                ? new String[]{"Import font…", "Use default font"}
+                : new String[]{"Import font…"};
+        new AlertDialog.Builder(this)
+                .setTitle("Subtitle font")
+                .setItems(rows, (dialog, which) -> {
+                    if (which == 0) {
+                        pickFontFile();
+                    } else {
+                        AppSettings.clearSubFont(PlayerActivity.this);
+                        applySubtitleStyle();
+                        Toast.makeText(PlayerActivity.this,
+                                "Subtitle font: Default",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Back", null)
+                .show();
+        scheduleHide();
+    }
+
+    private void pickFontFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Font MIME types are unreliable across devices and file
+        // managers, so the filter stays permissive; the picked file is
+        // validated by extension and by its font magic bytes instead.
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "font/ttf", "font/otf", "application/x-font-ttf",
+                "application/x-font-opentype", "font/sfnt"});
+        try {
+            internalNav = true;
+            startActivityForResult(intent, REQ_PICK_FONT);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker available",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** Display name of a picked document, or null when unavailable. */
+    private String fontDisplayName(Uri uri) {
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(uri,
+                    new String[]{OpenableColumns.DISPLAY_NAME},
+                    null, null, null);
+            if (c != null && c.moveToFirst()) {
+                String n = c.getString(0);
+                if (n != null && !n.trim().isEmpty()) return n.trim();
+            }
+        } catch (Exception ignored) {
+            // Fall through to the path-based name below.
+        } finally {
+            if (c != null) c.close();
+        }
+        String seg = uri.getLastPathSegment();
+        if (seg != null) {
+            int slash = seg.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < seg.length()) {
+                seg = seg.substring(slash + 1);
+            }
+            if (!seg.isEmpty()) return seg;
+        }
+        return null;
+    }
+
+    /** True when the first bytes are a known sfnt font signature. */
+    private static boolean hasFontMagic(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] h = new byte[4];
+            if (in.read(h) != 4) return false;
+            if (h[0] == 0x00 && h[1] == 0x01 && h[2] == 0x00 && h[3] == 0x00) {
+                return true; // TrueType
+            }
+            String tag = new String(h, "ASCII");
+            return tag.equals("OTTO")   // OpenType/CFF
+                    || tag.equals("true")  // legacy TrueType
+                    || tag.equals("typ1")  // Type 1 in sfnt wrapper
+                    || tag.equals("ttcf"); // font collection
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Imports the picked font on a background thread: copies it into
+     * private storage, validates it (extension, magic bytes, and an
+     * actual Typeface load), and only then makes it the active font.
+     * Any failure keeps the previous font untouched.
+     */
+    private void importFont(final Uri uri) {
+        Toast.makeText(this, "Importing font…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String error = null;
+            String displayName = fontDisplayName(uri);
+            File tmp = new File(getFilesDir(), "subtitle-font.tmp");
+            try {
+                if (displayName != null) {
+                    String lower = displayName.toLowerCase(Locale.US);
+                    if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")
+                            && !lower.endsWith(".ttc")) {
+                        throw new Exception("not a .ttf or .otf font file");
+                    }
+                }
+                long total = 0;
+                try (InputStream in = getContentResolver()
+                        .openInputStream(uri);
+                     OutputStream out = new FileOutputStream(tmp)) {
+                    if (in == null) throw new Exception("could not open file");
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 64L * 1024 * 1024) {
+                            throw new Exception("font file too large");
+                        }
+                        out.write(buf, 0, n);
+                    }
+                }
+                if (total == 0) throw new Exception("empty file");
+                if (!hasFontMagic(tmp)) {
+                    throw new Exception("not a valid font file");
+                }
+                // The real test: the platform must load it as a typeface.
+                Typeface probe;
+                try {
+                    probe = Typeface.createFromFile(tmp);
+                } catch (Throwable t) {
+                    probe = null;
+                }
+                if (probe == null) {
+                    throw new Exception("Android could not load this font");
+                }
+                File dest = AppSettings.subFontFile(PlayerActivity.this);
+                if (dest.exists() && !dest.delete()) {
+                    throw new Exception("could not replace previous font");
+                }
+                if (!tmp.renameTo(dest)) {
+                    throw new Exception("could not store the font");
+                }
+                if (displayName == null || displayName.isEmpty()) {
+                    displayName = "Imported font";
+                }
+            } catch (Exception e) {
+                error = e.getMessage() != null
+                        ? e.getMessage() : "import failed";
+                try {
+                    if (tmp.exists()) tmp.delete();
+                } catch (Exception ignored) { }
+            }
+            final String failure = error;
+            final String name = displayName;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (failure != null) {
+                    Toast.makeText(PlayerActivity.this,
+                            "Font not imported: " + failure,
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    AppSettings.setSubFontName(PlayerActivity.this, name);
+                    applySubtitleStyle();
+                    Toast.makeText(PlayerActivity.this,
+                            "Subtitle font: " + name,
+                            Toast.LENGTH_SHORT).show();
+                }
+                scheduleHide();
+            });
+        }, "vyron-font-import").start();
     }
 
     // ------------------------------------------------------------------
@@ -1863,15 +2071,89 @@ public class PlayerActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission
                     .POST_NOTIFICATIONS}, REQ_NOTIF_PERMISSION);
         }
-        int pos = videoView.getCurrentPosition();
-        savePosition();
+        if (!handOffToBackground()) return;
         videoView.pause();
-        PlaybackService.start(this, qPaths, qUris, qTitles, qIds,
-                qIndex, pos, currentSpeed);
         Toast.makeText(this, "Playing in background — controls are in "
                         + "the mini player and the notification",
                 Toast.LENGTH_LONG).show();
         finish();
+    }
+
+    /**
+     * The shared handoff (2.6): captures the position and starts the
+     * background service on the current queue. The caller pauses the
+     * VideoView, so the audio never doubles.
+     */
+    private boolean handOffToBackground() {
+        if (bgHandedOff || !prepared || currentPath == null) return false;
+        int pos = videoView.getCurrentPosition();
+        savePosition();
+        PlaybackService.start(this, qPaths, qUris, qTitles, qIds,
+                qIndex, pos, currentSpeed);
+        bgHandedOff = true;
+        return true;
+    }
+
+    /**
+     * Automatic handoff (2.6): with Settings → Background play ON,
+     * leaving the player (Home, app switch, screen off) while a
+     * video is playing continues it in the background service.
+     * Skipped for picture-in-picture, for our own file pickers, and
+     * when the activity is finishing (Back) — those pause as before.
+     */
+    private void tryAutoHandoff() {
+        if (bgHandedOff || internalNav || isFinishing()) return;
+        if (!AppSettings.backgroundPlay(this)) return;
+        if (!prepared || currentPath == null || videoView == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && isInPictureInPictureMode()) return;
+        if (!videoView.isPlaying()) return;
+        if (handOffToBackground()) {
+            Toast.makeText(this, "Playing in background",
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        // The earliest reliable "user is leaving" signal: the app is
+        // still in the foreground here, so starting the foreground
+        // service is always allowed.
+        tryAutoHandoff();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        internalNav = false;
+        if (!bgHandedOff) return;
+        bgHandedOff = false;
+        if (!PlaybackService.isActive()) {
+            // The user closed background play from the notification
+            // while we were away: stay paused where we are.
+            return;
+        }
+        // Reclaim: take the service's position, stop it, and resume
+        // here — the same flow as the mini-player tap.
+        PlaybackService.Session s = PlaybackService.session();
+        int pos = PlaybackService.currentPosition();
+        int svcIndex = s != null ? s.index : qIndex;
+        PlaybackService.stop(this);
+        if (svcIndex != qIndex && svcIndex >= 0
+                && svcIndex < qPaths.size()) {
+            startPosOverride = pos;
+            loadItem(svcIndex);
+        } else {
+            final int seekPos = pos;
+            handler.post(() -> {
+                if (videoView != null && prepared) {
+                    if (seekPos > 0) videoView.seekTo(seekPos);
+                    videoView.start();
+                    updatePlayPauseIcon();
+                }
+            });
+        }
     }
 
     /** Cycles the A-B loop state: set A → set B → clear. */
@@ -2119,6 +2401,10 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        // Belt-and-braces with onUserLeaveHint: whichever fires
+        // first performs the auto-handoff (2.6); the pause below
+        // then silences this VideoView so the audio never doubles.
+        tryAutoHandoff();
         endBoost();
         savePosition();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
