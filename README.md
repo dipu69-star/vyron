@@ -5,23 +5,32 @@ phone's own storage and lists every video it finds — no uploading, no accounts
 nothing leaves the device.
 
 - **Package:** `io.github.dipu69_star.vyron`
-- **Version:** 1.1 (versionCode 2)
+- **Version:** 1.2 (versionCode 3)
 - **Min Android:** 7.0 (API 24) · **Target:** API 36
 - **Built with:** Android framework APIs only — no ExoPlayer, no AndroidX, no
   third-party libraries at all.
 
 ## Features
 
-- **Full device library** — every video from MediaStore, newest first, with
-  thumbnail, title, duration, file size and resolution.
+- **Full device library** — every video from MediaStore, newest first, in a
+  clean flat list: rounded-corner thumbnail, title, and one meta line
+  (duration • size • resolution) with a hairline divider between rows.
 - **Live search** — filter the library by title as you type.
 - **Resume playback** — partially watched videos show a slim progress bar in
   the list and continue where you left off (positions are stored on-device in
   SharedPreferences and cleared when a video finishes).
+- **Auto-rotate, MX-style** — the player follows the video's own shape: a
+  landscape video rotates playback to landscape (and follows the sensor
+  between the two landscape directions), a portrait video stays portrait.
+  The rotate control cycles Auto → Lock landscape → Lock portrait.
 - **Custom player controls** — auto-hiding overlay with play/pause (bottom row
-  and a big centre button), seek bar with current/total time, −10s / +10s skip,
-  playback speed (0.5× / 1× / 1.25× / 1.5× / 2×), orientation toggle, video
-  title and back button; immersive full-screen, screen stays on while playing.
+  and a big centre button), slim seek bar with current/total time, −10s / +10s
+  skip, playback speed (0.5× / 1× / 1.25× / 1.5× / 2×), video title and back
+  button; immersive full-screen, screen stays on while playing. The video
+  area is borderless edge-to-edge black; the top and bottom controls float
+  over soft black gradients instead of solid bars.
+- **Sleep timer** — from the player's ⋮ menu: Off / 10 / 20 / 30 / 60 minutes;
+  when it fires, playback pauses and the player closes.
 - **MX Player-style touch gestures** — vertical swipe on the left half of the
   video adjusts window brightness, vertical swipe on the right half adjusts
   volume, both with a pill indicator (icon, vertical level bar, percentage);
@@ -41,7 +50,7 @@ nothing leaves the device.
 - **Runtime permission** — asks for video access on first launch
   (`READ_MEDIA_VIDEO` on Android 13+, `READ_EXTERNAL_STORAGE` up to
   Android 12L) with a friendly grant screen if denied.
-- Dark teal MX Player-style interface and a matching launcher icon.
+- Dark teal MX Player-style interface and the neon play-button launcher icon.
 
 ## Download
 

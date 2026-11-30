@@ -87,7 +87,6 @@ public class VideoAdapter extends BaseAdapter {
 
     private static class Holder {
         ImageView thumb;
-        TextView durationBadge;
         TextView title;
         TextView meta;
         ProgressBar progress;
@@ -100,7 +99,6 @@ public class VideoAdapter extends BaseAdapter {
             convertView = inflater.inflate(R.layout.item_video, parent, false);
             h = new Holder();
             h.thumb = convertView.findViewById(R.id.thumb);
-            h.durationBadge = convertView.findViewById(R.id.duration_badge);
             h.title = convertView.findViewById(R.id.title);
             h.meta = convertView.findViewById(R.id.meta);
             h.progress = convertView.findViewById(R.id.row_progress);
@@ -111,10 +109,11 @@ public class VideoAdapter extends BaseAdapter {
 
         final VideoItem v = getItem(position);
         h.title.setText(v.title);
-        h.durationBadge.setText(VideoItem.formatDuration(v.durationMs));
 
+        // One meta line: duration • size • resolution.
         StringBuilder meta = new StringBuilder();
-        meta.append(VideoItem.formatSize(v.sizeBytes));
+        meta.append(VideoItem.formatDuration(v.durationMs));
+        meta.append("  •  ").append(VideoItem.formatSize(v.sizeBytes));
         if (v.width > 0 && v.height > 0) {
             meta.append("  •  ").append(v.width).append("×").append(v.height);
         }
