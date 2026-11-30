@@ -199,6 +199,69 @@ public class VyronDb extends SQLiteOpenHelper {
     }
 
     /**
+     * Marks a video as watched (2.1): completed, no resume position, and a
+     * play count of at least 1 so it counts as played everywhere.
+     */
+    public void markWatched(String path) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        db.execSQL("UPDATE play_state SET completed = 1, position = 0,"
+                + " play_count = MAX(play_count, 1),"
+                + " last_played = ? WHERE path = ?",
+                new Object[]{System.currentTimeMillis(), path});
+    }
+
+    /** Marks a video as unwatched (2.1): clears progress, keeps favorite. */
+    public void markUnwatched(String path) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        ensureRow(db, path);
+        db.execSQL("UPDATE play_state SET completed = 0, position = 0,"
+                + " play_count = 0, last_played = 0 WHERE path = ?",
+                new Object[]{path});
+    }
+
+    /** Removes every database trace of a file that was deleted (2.1). */
+    public void deletePath(String path) {
+        if (path == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.delete("play_state", "path=?", new String[]{path});
+        db.delete("playlist_items", "path=?", new String[]{path});
+    }
+
+    /**
+     * Moves a file's database rows to its new path after a rename (2.1).
+     * If rows already exist at the new path they win; the old ones go.
+     */
+    public void renamePath(String oldPath, String newPath) {
+        if (oldPath == null || newPath == null || oldPath.equals(newPath)) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            // play_state: primary key is the path itself.
+            try {
+                db.execSQL("UPDATE play_state SET path = ? WHERE path = ?",
+                        new Object[]{newPath, oldPath});
+            } catch (android.database.sqlite.SQLiteConstraintException e) {
+                db.delete("play_state", "path=?", new String[]{oldPath});
+            }
+            // playlist_items: primary key is (playlist_id, path) — move the
+            // rows that do not collide, drop the ones that do.
+            db.execSQL("UPDATE OR IGNORE playlist_items SET path = ? WHERE path = ?",
+                    new Object[]{newPath, oldPath});
+            db.execSQL("DELETE FROM playlist_items WHERE path = ?"
+                            + " AND EXISTS (SELECT 1 FROM playlist_items other"
+                            + " WHERE other.playlist_id = playlist_items.playlist_id"
+                            + " AND other.path = ?)",
+                    new Object[]{oldPath, newPath});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
      * Settings → "Clear playback history": zeroes positions, play counts and
      * completion flags, but keeps favorites (and their rows) intact.
      */
